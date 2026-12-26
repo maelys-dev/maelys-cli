@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- maelys-json v0.4.0 pinned, from v0.3.0: `libmaelys_cli_extension` reads
+  manifests through the `RFC8259` profile, whose answers are unchanged, and
+  uses none of what 0.3.1 and 0.4.0 add. Nothing a product does changes.
+- maelys-release v0.72.0 adopted: the two workflows pin it; it asks nothing
+  of a product.
+
 ## 0.16.0 - 2026-10-29
 
 agent-cli-spec 2.23.0: a refusal of the line names its
