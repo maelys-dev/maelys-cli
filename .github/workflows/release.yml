@@ -1,6 +1,6 @@
 name: release
 
-# Managed by maelys-release v0.66.0 (0.66.0). Regenerate with
+# Managed by maelys-release v0.72.0 (0.72.0). Regenerate with
 # 'maelys-release adopt' of maelys-release; do not edit by hand.
 on:
   push:
@@ -19,7 +19,7 @@ permissions:
 
 jobs:
   release:
-    uses: maelys-dev/maelys-release/.github/workflows/release.yml@4421ebbdb72ddd4bd86f62775a9c3fc6c1c5c06c # v0.66.0
+    uses: maelys-dev/maelys-release/.github/workflows/release.yml@d2ad4c991b5802d7542e7efdb66f1b127d927320 # v0.72.0
     permissions:
       contents: write
       id-token: write
@@ -34,7 +34,7 @@ jobs:
   tap-libmaelys-cli:
     needs: release
     if: needs.release.result == 'success'
-    uses: maelys-dev/maelys-release/.github/workflows/tap.yml@4421ebbdb72ddd4bd86f62775a9c3fc6c1c5c06c # v0.66.0
+    uses: maelys-dev/maelys-release/.github/workflows/tap.yml@d2ad4c991b5802d7542e7efdb66f1b127d927320 # v0.72.0
     permissions:
       contents: write
       id-token: write
@@ -50,7 +50,7 @@ jobs:
   tap-maelys:
     needs: release
     if: needs.release.result == 'success'
-    uses: maelys-dev/maelys-release/.github/workflows/tap.yml@4421ebbdb72ddd4bd86f62775a9c3fc6c1c5c06c # v0.66.0
+    uses: maelys-dev/maelys-release/.github/workflows/tap.yml@d2ad4c991b5802d7542e7efdb66f1b127d927320 # v0.72.0
     permissions:
       contents: write
       id-token: write
