@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- Python: the help of `help` and of `version` shows `| --help` and
+  `| --version`, as C and Node do. The usage of help was computed before the
+  program wrote the usage of these two commands, and kept the first.
+
 ## 0.16.1 - 2026-12-27
 
 The usage of `help` on a command that takes a program after `--`, and two

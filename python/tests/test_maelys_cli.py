@@ -376,6 +376,13 @@ class Contract(unittest.TestCase):
             command = cli.read(word, word, "Run.", lambda i: ({}, 0), operands=program, options=options, synopsis=usage)
             self.assertEqual(command["usage"], usage)
             self.assertEqual(command["helpUsage"], shown)
+        # The two built-ins an option also names keep that alternative in their help, as in C: the
+        # usage of help follows the usage, also where the program writes it after the catalog is built.
+        for word, shown in (("help", "p help [COMMAND_ID] | --help"), ("version", "p version | --version")):
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out):
+                cli.Program("p", "P", "1", [pick]).main(["help", word])
+            self.assertIn(f"USAGE\n  {shown}\n", out.getvalue())
         named = cli.read("pick", "pick", "Pick.", lambda i: ({}, 0),
                          options=[cli.option("--mode", "Mode.", cli.argument("MODE", "choice", ["fast", "safe"])),
                                   cli.option("--pace", "Pace.", cli.argument("VALUE", "choice", ["fast", "safe"])),

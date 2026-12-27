@@ -3186,9 +3186,13 @@ class Program:
             seen.add(command["id"])
             self._check_references(command)
             self.catalog.append(command)
-        # usage in help; describe uses the catalog's synopsis
-        self.catalog[0]["usage"] = "help [COMMAND_ID] | --help"
-        self.catalog[1]["usage"] = "version | --version"
+        # The two commands an option also names (C: .synopsis of the built-ins, c/src/app.c). The usage
+        # of help is computed from the usage, so it moves with it: left as the catalog derived it, the
+        # help of `help` and of `version` showed neither `| --help` nor `| --version`.
+        for builtin, usage in ((self.catalog[0], "help [COMMAND_ID] | --help"), (self.catalog[1], "version | --version")):
+            builtin["usage"] = usage
+            builtin["helpUsage"] = _help_synopsis(usage, any(not item["required"] and not item.get("hidden")
+                                                             for item in builtin["options"]))
         # The command a line that names none runs (spec, section 8; C: default_command and
         # validate_default_command), checked before the examples, which are parsed.
         self.default_command = default_command
