@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- Pins agent-cli-spec v2.24.0. Its section 6 now says what the help of a
+  command keeps of the synopsis: pattern words, operands, required options
+  and `--` with what follows stay in order, optional options may leave for
+  a word such as `[options]` placed before `--`, and how the line is laid
+  out and folded is the implementation's. The three runtimes already
+  rendered it so; the kit's new check passes on the ten programs with no
+  change to a rendering rule.
 - Python: the help of `help` and of `version` shows `| --help` and
   `| --version`, as C and Node do. The usage of help was computed before the
   program wrote the usage of these two commands, and kept the first.
