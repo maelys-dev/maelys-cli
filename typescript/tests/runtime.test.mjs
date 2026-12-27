@@ -172,3 +172,27 @@ test('global options before --help and --version, and the command read from the 
   for (const args of [['--v'], ['--non-interactive', '--v'], ['--lang', 'fr', '--']]) assert.ok(words(args).includes('--version'), args.join(' '));
   assert.ok(!words(['--lang', '--v']).includes('--version'));
 });
+test('help keeps the separator and its operands, and puts [options] before it', () => {
+  const moduleUrl = new URL('../dist/index.js', import.meta.url).href;
+  const cases = [
+    ['launch [--name NAME] [--cwd DIR] [-- PROGRAM [ARG...]]', ['name', 'cwd'], 'launch [options] [-- PROGRAM [ARG...]]'],
+    ['spawn [-- PROGRAM [ARG...]]', [], 'spawn [-- PROGRAM [ARG...]]'],
+    ['wrap [--env NAME] PROGRAM | wrap [--env NAME] -- PROGRAM [ARG...]', ['env'], 'wrap PROGRAM [options] | wrap [options] -- PROGRAM [ARG...]'],
+    ['alt PROGRAM [ARG...] | alt -- PROGRAM [ARG...]', ['env'], 'alt PROGRAM [ARG...] | alt [options] -- PROGRAM [ARG...]'],
+    ['pick SHELL --size BYTES [--mode fast|safe] [--tag TEXT...]', ['mode', 'tag'], 'pick SHELL --size BYTES [options]'],
+  ];
+  for (const [usage, options, shown] of cases) {
+    const word = usage.split(' ')[0];
+    const source = `import * as cli from ${JSON.stringify(moduleUrl)};
+      const program = new cli.Program('prog', 'Prog', '1', [
+        cli.read(${JSON.stringify(word)}, ${JSON.stringify(word)}, 'Run.', () => ({ data: {} }), {
+          options: ${JSON.stringify(options)}.map(name => cli.option('--' + name, 'Option.', cli.argument('VALUE'))),
+          synopsis: ${JSON.stringify(usage)},
+        })]);
+      process.exitCode = await program.main(['help', ${JSON.stringify(word)}]);`;
+    const result = spawnSync(process.execPath, ['--input-type=module', '-e', source], {
+      encoding: 'utf8', env: { ...process.env, MAELYS_CLI_FORMAT: '', MAELYS_CLI_LANG: '', LC_ALL: 'C' } });
+    assert.equal(result.status, 0, result.stderr);
+    assert(result.stdout.includes(`USAGE\n  prog ${shown}\n`), result.stdout);
+  }
+});

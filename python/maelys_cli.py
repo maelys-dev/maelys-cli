@@ -1691,13 +1691,21 @@ def _help_synopsis(usage: str, optional: bool) -> str:
     """The synopsis help shows, one rule over the usage describe gives (C:
     maelys_cli_command_help_synopsis_alloc; spec, section 10): in each
     alternative a " | " separates, every optional option -- a bracketed group
-    that starts with "--" -- leaves the line, and one "[options]" closes the
-    alternative that lost any. The pattern, the operands with their arity or
-    their choices, and the required options stay as usage writes them. A
-    command whose usage names none of its optional options gets "[options]"
-    at the end."""
-    alternatives = []
-    dropped_any = False
+    that starts with "--" and a name -- leaves the line, and one "[options]"
+    stands for them in the alternative that lost any: before the separator
+    "--" or "[-- ...]" when the alternative has one, since no word after it is
+    an option, at its end otherwise. The pattern, the operands with their
+    arity or their choices, the required options and the separator with its
+    operands stay as usage writes them. A command whose usage names none of
+    its optional options gets "[options]" in its last alternative, by the
+    same placement."""
+    def is_option(unit: str) -> bool:
+        return len(unit) > 3 and unit.startswith("[--") and unit[3] not in " ]"
+
+    def opens_operands(unit: str) -> bool:
+        return unit == "--" or (len(unit) > 3 and unit.startswith("[--") and unit[3] in " ]")
+
+    parsed = []
     for alternative in usage.split(" | "):
         units, unit, depth = [], "", 0
         for char in alternative + " ":
@@ -1708,12 +1716,15 @@ def _help_synopsis(usage: str, optional: bool) -> str:
                 continue
             depth += 1 if char == "[" else -1 if char == "]" and depth > 0 else 0
             unit += char
-        kept = [item for item in units if not (item.startswith("[--") and len(item) > 3)]
-        dropped = len(kept) != len(units)
-        dropped_any = dropped_any or dropped
-        alternatives.append(" ".join(kept) + (" [options]" if dropped else ""))
-    if optional and not dropped_any:
-        alternatives[-1] += " [options]"
+        parsed.append(units)
+    dropped_any = any(is_option(unit) for units in parsed for unit in units)
+    alternatives = []
+    for index, units in enumerate(parsed):
+        kept = [unit for unit in units if not is_option(unit)]
+        if len(kept) != len(units) or (index == len(parsed) - 1 and optional and not dropped_any):
+            at = next((place for place, unit in enumerate(kept) if opens_operands(unit)), len(kept))
+            kept.insert(at, "[options]")
+        alternatives.append(" ".join(kept))
     return " | ".join(alternatives)
 
 

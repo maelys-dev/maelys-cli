@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+- The usage `help COMMAND` shows keeps the separator `--` and the operands
+  after it. A synopsis written by the product that ended in
+  `[-- PROGRAM [ARG...]]` lost that group, taken for an optional option:
+  `create [--name NAME] [-- PROGRAM [ARG...]]` showed as `create [options]`,
+  and a command with no optional option at all showed `[options]`. The Node
+  runtime left a stray `]` and wrote one `[options]` at the end of the line
+  where C and Python write one per alternative; the three now give the same
+  text. `[options]` stands before the separator, not after its operands: a
+  usage `run -- PROGRAM [ARG...]` whose help ended in `[ARG...] [options]`
+  now shows `run [options] -- PROGRAM [ARG...]`. A test that reads that line
+  of the help changes; `describe` is unchanged.
 - maelys-json v0.4.0 pinned, from v0.3.0: `libmaelys_cli_extension` reads
   manifests through the `RFC8259` profile, whose answers are unchanged, and
   uses none of what 0.3.1 and 0.4.0 add. Nothing a product does changes.

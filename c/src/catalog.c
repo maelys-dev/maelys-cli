@@ -117,49 +117,85 @@ static void render_synopsis(const maelys_cli_command_t *command, sink_t *sink) {
             put_option(sink, &command->options[i]);
 }
 
+/* One unit of an alternative from `cursor`: a word, or a bracketed group
+ * with what it nests. Returns its start, `end` when none is left. */
+static const char *synopsis_unit(const char *cursor, const char *end, const char **stop) {
+    while (cursor < end && *cursor == ' ') ++cursor;
+    const char *at = cursor;
+    int depth = 0;
+    for (; at < end && (*at != ' ' || depth > 0); ++at) {
+        if (*at == '[') ++depth;
+        else if (*at == ']' && depth > 0) --depth;
+    }
+    *stop = at;
+    return cursor;
+}
+
+/* "[--name ...]": an optional option, which names what follows the dashes. */
+static int unit_is_optional_option(const char *unit, const char *stop) {
+    return stop - unit > 3 && unit[0] == '[' && unit[1] == '-' && unit[2] == '-' &&
+        unit[3] != ' ' && unit[3] != ']';
+}
+
+/* "--" or "[-- ...]": the separator, after which every word is an operand. */
+static int unit_opens_operands(const char *unit, const char *stop) {
+    if (stop - unit == 2) return unit[0] == '-' && unit[1] == '-';
+    return stop - unit > 3 && unit[0] == '[' && unit[1] == '-' && unit[2] == '-' &&
+        (unit[3] == ' ' || unit[3] == ']');
+}
+
+static int alternative_drops(const char *alternative, const char *end) {
+    const char *stop;
+    for (const char *unit = synopsis_unit(alternative, end, &stop); unit < end;
+        unit = synopsis_unit(stop, end, &stop))
+        if (unit_is_optional_option(unit, stop)) return 1;
+    return 0;
+}
+
 /* The synopsis help shows, one rule over the usage describe gives (agent-cli
  * v2, section 10: a rendering of the declaration, never a second string):
  * in each alternative a " | " separates, every optional option -- a
- * bracketed group that starts with "--" -- leaves the line, and one
- * "[options]" closes the alternative that lost any. The pattern, the
- * operands with their arity or their choices, and the required options
- * stay as usage writes them. A command whose usage names none of its
- * optional options gets "[options]" at the end. */
+ * bracketed group that starts with "--" and a name -- leaves the line, and
+ * one "[options]" stands for them in the alternative that lost any: before
+ * the separator "--" or "[-- ...]" when the alternative has one, since no
+ * word after it is an option, at its end otherwise. The pattern, the
+ * operands with their arity or their choices, the required options and the
+ * separator with its operands stay as usage writes them. A command whose
+ * usage names none of its optional options gets "[options]" in its last
+ * alternative, by the same placement. */
 static void render_help_synopsis(const char *usage, int optional, sink_t *sink) {
     int dropped_any = 0;
     for (const char *alternative = usage; *alternative;) {
         const char *next = strstr(alternative, " | ");
+        dropped_any |= alternative_drops(alternative, next ? next : alternative + strlen(alternative));
+        if (!next) break;
+        alternative = next + 3;
+    }
+    for (const char *alternative = usage; *alternative;) {
+        const char *next = strstr(alternative, " | ");
         const char *end = next ? next : alternative + strlen(alternative);
-        int dropped = 0, first = 1;
-        for (const char *cursor = alternative; cursor < end;) {
-            while (cursor < end && *cursor == ' ') ++cursor;
-            if (cursor >= end) break;
-            const char *stop = cursor;
-            int depth = 0;
-            for (; stop < end && (*stop != ' ' || depth > 0); ++stop) {
-                if (*stop == '[') ++depth;
-                else if (*stop == ']' && depth > 0) --depth;
-            }
-            if (cursor[0] == '[' && stop - cursor > 3 && cursor[1] == '-' && cursor[2] == '-') {
-                dropped = 1;
-            } else {
-                char unit[MAELYS_CLI_MAX_SYNOPSIS + 1u];
-                size_t length = (size_t)(stop - cursor);
-                if (length > MAELYS_CLI_MAX_SYNOPSIS) length = MAELYS_CLI_MAX_SYNOPSIS;
-                memcpy(unit, cursor, length);
-                unit[length] = '\0';
-                if (!first) put(sink, " ");
-                put(sink, unit);
+        int owed = alternative_drops(alternative, end) || (!next && optional && !dropped_any);
+        int first = 1;
+        const char *stop;
+        for (const char *unit = synopsis_unit(alternative, end, &stop); unit < end;
+            unit = synopsis_unit(stop, end, &stop)) {
+            if (unit_is_optional_option(unit, stop)) continue;
+            if (owed && unit_opens_operands(unit, stop)) {
+                put(sink, first ? "[options]" : " [options]");
                 first = 0;
+                owed = 0;
             }
-            cursor = stop;
+            char text[MAELYS_CLI_MAX_SYNOPSIS + 1u];
+            size_t length = (size_t)(stop - unit);
+            if (length > MAELYS_CLI_MAX_SYNOPSIS) length = MAELYS_CLI_MAX_SYNOPSIS;
+            memcpy(text, unit, length);
+            text[length] = '\0';
+            if (!first) put(sink, " ");
+            put(sink, text);
+            first = 0;
         }
-        if (dropped) put(sink, " [options]");
-        dropped_any |= dropped;
-        if (!next) {
-            if (optional && !dropped_any) put(sink, " [options]");
-            break;
-        }
+        if (owed) put(sink, " [options]");
+        if (!next) break;
         put(sink, " | ");
         alternative = next + 3;
     }
