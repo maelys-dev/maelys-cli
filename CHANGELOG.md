@@ -1,6 +1,9 @@
 # Changelog
 
-## Unreleased
+## 0.16.1 - 2026-12-27
+
+The usage of `help` on a command that takes a program after `--`, and two
+pins. No contract member moves.
 
 - The usage `help COMMAND` shows keeps the separator `--` and the operands
   after it. A synopsis written by the product that ended in
