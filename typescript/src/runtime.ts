@@ -9,6 +9,39 @@ import { fileFailure } from "./files.js";
 import { pagerArguments } from "./terminal.js";
 import { frameworkTranslations } from "./translations.js";
 const safe = (text: string) => text.replace(/[\x00-\x08\x0b-\x1f\x7f]/g, "?");
+// The synopsis help shows, one rule over the usage describe gives (C:
+// maelys_cli_command_help_synopsis_alloc; spec, section 10): in each
+// alternative a " | " separates, every optional option, a bracketed group that
+// starts with "--" and a name, leaves the line, and one "[options]" stands for
+// them in the alternative that lost any: before the separator "--" or
+// "[-- ...]" when the alternative has one, since no word after it is an
+// option, at its end otherwise. A command whose usage names none of its
+// optional options gets "[options]" in its last alternative, by the same
+// placement.
+function helpSynopsis(usage: string, optional: boolean): string {
+  const isOption = (unit: string) => unit.length > 3 && unit.startsWith("[--") && unit[3] !== " " && unit[3] !== "]";
+  const opensOperands = (unit: string) => unit === "--" || (unit.length > 3 && unit.startsWith("[--") && (unit[3] === " " || unit[3] === "]"));
+  const parsed = usage.split(" | ").map(alternative => {
+    const units: string[] = [];
+    let unit = "", depth = 0;
+    for (const char of alternative + " ") {
+      if (char === " " && depth === 0) { if (unit) units.push(unit); unit = ""; continue; }
+      if (char === "[") depth++;
+      else if (char === "]" && depth > 0) depth--;
+      unit += char;
+    }
+    return units;
+  });
+  const droppedAny = parsed.some(units => units.some(isOption));
+  return parsed.map((units, index) => {
+    const kept = units.filter(unit => !isOption(unit));
+    if (kept.length !== units.length || (index === parsed.length - 1 && optional && !droppedAny)) {
+      const at = kept.findIndex(opensOperands);
+      kept.splice(at < 0 ? kept.length : at, 0, "[options]");
+    }
+    return kept.join(" ");
+  }).join(" | ");
+}
 function checkedFailure(failure: Failure): Failure {
   try {
     if (typeof failure.code !== "string" || !/^[A-Z][A-Z0-9_]*$(?![\s\S])/.test(failure.code) || typeof failure.message !== "string" || typeof failure.hint !== "string") throw new Error();
@@ -159,7 +192,7 @@ export class Program {
   private help(commands: Command[], target?: Command, family?: string): string {
     const out = [this.product + " " + this.version, "", this.tr(target?.purpose ?? this.options.guide ?? this.product), "", this.tr("USAGE")];
     if (target) {
-      out.push("  " + this.program + " " + target.usage.replace(/ \[--[^\]]+\]/g, "") + (target.input.options.some(o => !o.required && !o.hidden) ? " [options]" : ""));
+      out.push("  " + this.program + " " + helpSynopsis(target.usage, target.input.options.some(o => !o.required && !o.hidden)));
       if (!target.available) out.push("  " + this.tr("Unavailable") + ": " + this.tr(target.unavailableReason ?? ""));
     } else if (this.defaultCommand && !family) out.push("  " + this.program + " [options] [-- OPERANDS]", "  " + this.program + " " + this.commandById(this.defaultCommand).pattern.join(" ") + " [options] [-- OPERANDS]");
     else out.push("  " + this.program + " " + (family ?? "COMMAND") + " [options]");

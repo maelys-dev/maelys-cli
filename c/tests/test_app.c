@@ -420,7 +420,9 @@ static const maelys_cli_app_t accented_app = {
 
 /* The synopsis of help, one rule over usage (agent-cli/v2, section 10): the
  * optional options become "[options]", in each alternative; the operands,
- * their choices and the required options stay exactly as usage has them. */
+ * their choices and the required options stay exactly as usage has them. The
+ * separator "--" with its operands is not an option, bracketed or not: it
+ * stays, and "[options]" stands before it. */
 static const char *const synopsis_modes[] = {"fast", "safe", NULL};
 static const maelys_cli_operand_t synopsis_alt_operands[] = {
     {MAELYS_CLI_OPERAND("PROGRAM", "Program.")},
@@ -440,6 +442,14 @@ static const maelys_cli_option_t synopsis_pick_options[] = {
 static const maelys_cli_option_t synopsis_quiet_options[] = {
     {MAELYS_CLI_FLAG("secret", "Secret."), .hidden = 1},
 };
+static const maelys_cli_operand_t synopsis_launch_operands[] = {
+    {MAELYS_CLI_OPERAND_OPTIONAL("PROGRAM", "Program.")},
+    {MAELYS_CLI_OPERAND_REST("ARG", "Argument.")},
+};
+static const maelys_cli_option_t synopsis_launch_options[] = {
+    {MAELYS_CLI_STRING("name", "NAME", "Name.")},
+    {MAELYS_CLI_STRING("cwd", "DIR", "Directory.")},
+};
 static const maelys_cli_command_t synopsis_commands[] = {
     {MAELYS_CLI_READ("alt", "alt", "Alternatives.", command_make),
      MAELYS_CLI_OPERANDS(synopsis_alt_operands), MAELYS_CLI_OPTIONS(synopsis_alt_options),
@@ -448,6 +458,15 @@ static const maelys_cli_command_t synopsis_commands[] = {
      MAELYS_CLI_OPERANDS(synopsis_pick_operands), MAELYS_CLI_OPTIONS(synopsis_pick_options)},
     {MAELYS_CLI_READ("quiet", "quiet", "Only a hidden option.", command_make),
      MAELYS_CLI_OPTIONS(synopsis_quiet_options)},
+    {MAELYS_CLI_READ("launch", "launch", "Options, then a program.", command_make),
+     MAELYS_CLI_OPERANDS(synopsis_launch_operands), MAELYS_CLI_OPTIONS(synopsis_launch_options),
+     .synopsis = "launch [--name NAME] [--cwd DIR] [-- PROGRAM [ARG...]]"},
+    {MAELYS_CLI_READ("spawn", "spawn", "A program, no option.", command_make),
+     MAELYS_CLI_OPERANDS(synopsis_launch_operands),
+     .synopsis = "spawn [-- PROGRAM [ARG...]]"},
+    {MAELYS_CLI_READ("wrap", "wrap", "Options in each alternative.", command_make),
+     MAELYS_CLI_OPERANDS(synopsis_alt_operands), MAELYS_CLI_OPTIONS(synopsis_alt_options),
+     .synopsis = "wrap [--env NAME] PROGRAM | wrap [--env NAME] -- PROGRAM [ARG...]"},
 };
 static const maelys_cli_app_t synopsis_app = {
     .program = "prog", .product = "Test Product", .version = "9.9.9",
@@ -470,10 +489,16 @@ static char *synopsis_run(const char *a, const char *b) {
 static int test_help_synopsis(void) {
     struct { const char *id, *usage, *help; } cases[] = {
         {"alt", "\"usage\":\"alt PROGRAM [ARG...] | alt -- PROGRAM [ARG...]\"",
-         "USAGE\n  prog alt PROGRAM [ARG...] | alt -- PROGRAM [ARG...] [options]\n"},
+         "USAGE\n  prog alt PROGRAM [ARG...] | alt [options] -- PROGRAM [ARG...]\n"},
         {"pick", "\"usage\":\"pick SHELL --size BYTES [--mode fast|safe] [--tag TEXT...]\"",
          "USAGE\n  prog pick SHELL --size BYTES [options]\n"},
         {"quiet", "\"usage\":\"quiet\"", "USAGE\n  prog quiet\n"},
+        {"launch", "\"usage\":\"launch [--name NAME] [--cwd DIR] [-- PROGRAM [ARG...]]\"",
+         "USAGE\n  prog launch [options] [-- PROGRAM [ARG...]]\n"},
+        {"spawn", "\"usage\":\"spawn [-- PROGRAM [ARG...]]\"",
+         "USAGE\n  prog spawn [-- PROGRAM [ARG...]]\n"},
+        {"wrap", "\"usage\":\"wrap [--env NAME] PROGRAM | wrap [--env NAME] -- PROGRAM [ARG...]\"",
+         "USAGE\n  prog wrap PROGRAM [options] | wrap [options] -- PROGRAM [ARG...]\n"},
     };
     for (size_t i = 0u; i < sizeof(cases) / sizeof(cases[0]); ++i) {
         char *help = synopsis_run("help", cases[i].id);

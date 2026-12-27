@@ -498,11 +498,15 @@ program has no topics of its own (agent-cli/v2, section 6).
 
 The usage `help` shows is computed from the usage `describe` gives, by one
 rule, never written by hand: in each alternative a ` | ` separates, every
-optional option -- a bracketed group that starts with `--` -- leaves the
-line, and one `[options]` closes the alternative that lost any. The
-pattern, the operands with their arity or their choices, and the required
-options stay as written; a hidden option is never there. `describe` keeps
-the whole usage.
+optional option -- a bracketed group that starts with `--` and a name --
+leaves the line, and one `[options]` stands for them in the alternative
+that lost any. The pattern, the operands with their arity or their choices,
+and the required options stay as written; a hidden option is never there.
+The separator and the operands after it, `-- PROGRAM [ARG...]` or
+`[-- PROGRAM [ARG...]]`, are not an option and stay too, with `[options]`
+before them, since no word after `--` is an option: `create [--name NAME]
+[-- PROGRAM [ARG...]]` shows as `create [options] [-- PROGRAM [ARG...]]`.
+`describe` keeps the whole usage.
 
 On a terminal that accepts color (`--color`, `NO_COLOR`, `TERM=dumb`,
 `CLICOLOR_FORCE`), the headings are in bold. A product may give the help

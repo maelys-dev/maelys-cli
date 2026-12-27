@@ -359,6 +359,23 @@ class Contract(unittest.TestCase):
                                  cli.option("--tag", "Tag.", cli.argument("TEXT"), repeatable=True)])
         self.assertEqual(pick["usage"], "pick SHELL --size BYTES [--mode fast|safe] [--tag TEXT...]")
         self.assertEqual(pick["helpUsage"], "pick SHELL --size BYTES [options]")
+        # The separator "--" with its operands is not an option, bracketed or not: it stays, and
+        # "[options]" stands before it (C: test_help_synopsis, the same usages and the same answers).
+        program = [cli.operand("PROGRAM", "Program.", required=False),
+                   cli.operand("ARG", "Argument.", required=False, variadic=True)]
+        named = [cli.option("--name", "Name.", cli.argument("NAME")), cli.option("--cwd", "Directory.", cli.argument("DIR"))]
+        env = [cli.option("--env", "Variable.", cli.argument("NAME"))]
+        for usage, options, shown in [
+                ("launch [--name NAME] [--cwd DIR] [-- PROGRAM [ARG...]]", named, "launch [options] [-- PROGRAM [ARG...]]"),
+                ("spawn [-- PROGRAM [ARG...]]", [], "spawn [-- PROGRAM [ARG...]]"),
+                ("wrap [--env NAME] PROGRAM | wrap [--env NAME] -- PROGRAM [ARG...]", env,
+                 "wrap PROGRAM [options] | wrap [options] -- PROGRAM [ARG...]"),
+                ("alt PROGRAM [ARG...] | alt -- PROGRAM [ARG...]", env,
+                 "alt PROGRAM [ARG...] | alt [options] -- PROGRAM [ARG...]")]:
+            word = usage.split()[0]
+            command = cli.read(word, word, "Run.", lambda i: ({}, 0), operands=program, options=options, synopsis=usage)
+            self.assertEqual(command["usage"], usage)
+            self.assertEqual(command["helpUsage"], shown)
         named = cli.read("pick", "pick", "Pick.", lambda i: ({}, 0),
                          options=[cli.option("--mode", "Mode.", cli.argument("MODE", "choice", ["fast", "safe"])),
                                   cli.option("--pace", "Pace.", cli.argument("VALUE", "choice", ["fast", "safe"])),
