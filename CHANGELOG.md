@@ -1,6 +1,9 @@
 # Changelog
 
-## Unreleased
+## 0.16.2 - 2026-12-27
+
+The pin of agent-cli-spec v2.24.0 and a fix of the Python help. No contract
+member moves.
 
 - Pins agent-cli-spec v2.24.0. Its section 6 now says what the help of a
   command keeps of the synopsis: pattern words, operands, required options
