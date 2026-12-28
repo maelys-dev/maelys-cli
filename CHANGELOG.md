@@ -1,6 +1,11 @@
 # Changelog
 
-## Unreleased
+## 0.16.3 - 2026-12-28
+
+Corrections of help, completion and one refusal text, so that the three
+runtimes say the same thing of a command. No contract member moves:
+`describe`, the parser's decisions and the exit codes are unchanged. The
+text of help changes, and the message of one refusal in Python and Node.
 
 - The help of a command names the words an operand takes: an operand
   declared as a choice shows `One of: bash, zsh, fish.` after its summary,
