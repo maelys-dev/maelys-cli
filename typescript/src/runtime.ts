@@ -198,10 +198,17 @@ export class Program {
     else out.push("  " + this.program + " " + (family ?? "COMMAND") + " [options]");
     if (!target) out.push("", this.tr("COMMANDS"), ...commands.filter(c => !c.hidden).map(c => "  " + c.pattern.join(" ").padEnd(18) + this.tr(c.purpose) + (!c.available ? " (unavailable)" : "")));
     if (target?.input.operands.length) out.push("", this.tr("OPERANDS"), ...target.input.operands.map(o => "  " + o.name.padEnd(18) + this.tr(o.summary) + (o.type === "choice" && o.choices?.length ? " " + this.tr("One of: %s.").replace("%s", o.choices.join(", ")) : "")));
-    // A stream owns stdout: its help leaves out the six global options the parser refuses on it.
+    // A stream owns stdout: its help leaves out the six global options the parser refuses on it. A delegate
+    // reads none: every word after its pattern is the other program's, and its help says so.
     const stream = target?.outputMode === "protocol-stream" && !target.external;
-    const opts = [...(target?.input.options ?? []), ...this.globalOptions.filter(o => !stream || !renderingOptions.includes(o.long))].filter(o => !o.hidden);
-    if (opts.length) out.push("", this.tr("OPTIONS"), ...opts.map(o => "  " + (o.long + (o.argument ? " " + o.argument.name : "")).padEnd(24) + this.tr(o.summary)));
+    const globals = target?.external ? [] : this.globalOptions.filter(o => !stream || !renderingOptions.includes(o.long));
+    const opts = [...(target?.input.options ?? []), ...globals].filter(o => !o.hidden);
+    // An option that names no value spells its choices in its label; one that names it says them in a sentence.
+    const choices = (o: Option) => o.argument?.type === "choice" && o.argument.choices?.length ? o.argument.choices : undefined;
+    const label = (o: Option) => o.long + (o.argument ? " " + (o.argument.name === "VALUE" && choices(o) ? choices(o)!.join("|") : o.argument.name) : "");
+    const text = (o: Option) => this.tr(o.summary) + (o.argument?.name !== "VALUE" && choices(o) ? " " + this.tr("One of: %s.").replace("%s", choices(o)!.join(", ")) : "");
+    if (opts.length) out.push("", this.tr("OPTIONS"), ...opts.map(o => "  " + (label(o).length < 23 ? label(o).padEnd(24) : label(o) + "  ") + text(o)));
+    if (target?.external) out.push("", this.tr("GLOBAL OPTIONS"), "  " + this.tr("None is read: every word after '%s' goes to the other program, --help and --format included.").replace("%s", this.program + " " + target.pattern.join(" ")));
     if (target?.examples?.length) out.push("", this.tr("EXAMPLES"), ...target.examples.flatMap(e => ["  " + this.program + " " + e.words.join(" "), "    " + this.tr(e.summary)]));
     return out.join("\n") + "\n";
   }

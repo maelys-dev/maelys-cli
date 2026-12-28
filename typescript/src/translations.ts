@@ -22,6 +22,7 @@ export const frameworkTranslations: Record<string, Record<string, string>> = {
     "Run '%s --help' for --format, --json, --compact, --non-interactive, --color and the others.": "Lancez '%s --help' pour --format, --json, --compact, --non-interactive, --color et les autres.",
     "Run '%s --help' for --non-interactive, --color, --progress, --verbose and --lang. A stream owns stdout: --format, --json, --compact, --pretty, --pager and --field are refused.": "Lancez '%s --help' pour --non-interactive, --color, --progress, --verbose et --lang. Un flux possède stdout : --format, --json, --compact, --pretty, --pager et --field sont refusées.",
     "One of: %s.": "Au choix : %s.",
+    "None is read: every word after '%s' goes to the other program, --help and --format included.": "Aucune n'est lue : chaque mot après '%s' part à l'autre programme, --help et --format compris.",
     "%s - commands": "%s - commandes",
     "(unavailable in this build)": "(indisponible dans cette compilation)",
     "Run '%s help COMMAND_ID' or '%s COMMAND --help' for the operands and options of one command.": "Lancez '%s help COMMAND_ID' ou '%s COMMAND --help' pour les opérandes et les options d'une commande.",

@@ -95,12 +95,17 @@ class Languages(unittest.TestCase):
 
     def test_help_values_and_streams(self) -> None:
         """What the help of a command says of values and of global options, as C: an operand that takes one
-        of a few words names them; a stream names the global options it takes and the six the parser refuses
-        on it, where any other command, a delegate included, is sent to --format and the others."""
+        of a few words names them, and so does an option that names its value, where one that names none
+        spells them in its label; a stream names the global options it takes and the six the parser refuses
+        on it; a delegate reads none and says so; any other command is sent to --format and the others."""
         program = cli.Program("prog", "P", "1", [
             cli.read("pick", "pick", "Choices.", lambda i: ({}, 0), operands=[
                 cli.operand("SHELL", "Shell.", kind="choice", choices=["bash", "zsh"]),
-                cli.operand("NOTE", "Note.", required=False)]),
+                cli.operand("NOTE", "Note.", required=False)], options=[
+                cli.option("--as", "Named.", cli.argument("KIND", "choice", choices=["bash", "zsh"]),
+                           default="bash"),
+                cli.option("--bare", "Bare.", cli.argument("VALUE", "choice", choices=["bash", "zsh"])),
+                cli.option("--text", "Text.", cli.argument("TEXT"))]),
             cli.stream("pipe", "pipe", "Pipe.", lambda i: 0),
             cli.external("hand", "hand", "Hand over.", lambda i: 0),
         ], translations={"fr": {}})
@@ -108,7 +113,13 @@ class Languages(unittest.TestCase):
         _, out, _ = run_in(program, "help", "pick")
         self.assertIn("  SHELL  Shell. One of: bash, zsh.\n", out)
         self.assertIn("  NOTE   Note. Optional.\n", out)
+        self.assertIn("  --as KIND        Named. One of: bash, zsh. Default: bash.\n", out)
+        self.assertIn("  --bare bash|zsh  Bare.\n", out)
+        self.assertIn("  --text TEXT      Text.\n", out)
         self.assertIn(general, out)
+        # The named value takes what the sentence names, and nothing else.
+        self.assertEqual(run_in(program, "pick", "bash", "--as", "zsh")[0], 0)
+        self.assertEqual(run_in(program, "pick", "bash", "--as", "fish")[0], 1)
         _, out, _ = run_in(program, "help", "pipe")
         self.assertIn("GLOBAL OPTIONS\n  Run 'prog --help' for --non-interactive, --color, --progress, --verbose and\n"
                       "  --lang. A stream owns stdout: --format, --json, --compact, --pretty, --pager\n"
@@ -119,11 +130,18 @@ class Languages(unittest.TestCase):
             code, _, err = run_in(program, "pipe", *words)
             self.assertEqual(code, 1, words)
             self.assertIn("refuses " + words[0], err)
+        # A delegate reads no global option: every word after its pattern is the other program's.
         _, out, _ = run_in(program, "help", "hand")
         self.assertNotIn("A stream owns stdout", out)
-        self.assertIn(general, out)
+        self.assertNotIn("Run 'prog --help'", out)
+        self.assertIn("GLOBAL OPTIONS\n  None is read: every word after 'prog hand' goes to the other program, --help\n"
+                      "  and --format included.\n", out)
         _, out, _ = run_in(program, "help", "pick", lang="fr_FR.UTF-8")
         self.assertIn("  SHELL  Shell. Au choix : bash, zsh.\n", out)
+        self.assertIn("Named. Au choix : bash, zsh.", out)
+        _, out, _ = run_in(program, "help", "hand", lang="fr_FR.UTF-8")
+        self.assertIn("Aucune n'est lue", out)
+        self.assertIn("'prog hand'", out)
         _, out, _ = run_in(program, "help", "pipe", lang="fr_FR.UTF-8")
         self.assertIn("Un flux possède stdout", out)
         self.assertIn("--field sont refusées", " ".join(out.split()))
@@ -427,7 +445,9 @@ class Contract(unittest.TestCase):
         out = io.StringIO()
         with contextlib.redirect_stdout(out):
             cli.Program("p", "P", "1", [named]).main(["help", "pick"])
-        self.assertIn("\n  --mode MODE       Mode.\n  --pace fast|safe  Pace.\n  --sum VALUE       Sum.\n", out.getvalue())
+        # The label is the name the usage writes; a named choice says its words in its text, once.
+        self.assertIn("\n  --mode MODE       Mode. One of: fast, safe.\n  --pace fast|safe  Pace.\n"
+                      "  --sum VALUE       Sum.\n", out.getvalue())
 
     def test_help_palette(self) -> None:
         """The colors of help (C: maelys_cli_help_palette_t): each role in the product's color where the

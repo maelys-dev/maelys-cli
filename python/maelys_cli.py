@@ -196,6 +196,8 @@ _FRAMEWORK_TRANSLATIONS = {
             "Lancez '%s --help' pour --non-interactive, --color, --progress, --verbose et --lang. Un flux possède stdout : --format, --json, --compact, --pretty, --pager et --field sont refusées.",
         'One of: %s.':
             'Au choix : %s.',
+        "None is read: every word after '%s' goes to the other program, --help and --format included.":
+            "Aucune n'est lue : chaque mot après '%s' part à l'autre programme, --help et --format compris.",
         '%s - commands':
             '%s - commandes',
         '(unavailable in this build)':
@@ -3485,6 +3487,11 @@ class Program:
 
     def _option_text(self, item: dict) -> str:
         text = self._tr(item["summary"])
+        # An option that names its value is labelled by that name and says its choices here; one that names
+        # none spells them in its label (C: option_label, option_text).
+        value = item.get("argument")
+        if value and value["name"] != "VALUE" and value["type"] == "choice" and value.get("choices"):
+            text += " " + self._trf("One of: %s.", ", ".join(value["choices"]))
         if "default" in item:
             text += " " + self._trf("Default: %s.", item["default"])
         if item["required"]:
@@ -3565,13 +3572,20 @@ class Program:
         if any(not item.get("hidden") for item in command["options"]):
             text += f"\n{tr('OPTIONS')}\n" + self._options_help(command["options"], width)
         # A stream owns stdout: its help names the global options it takes and the six it refuses, as C does.
-        # A delegate hands its line to another program and keeps the general sentence.
-        text += f"\n{tr('GLOBAL OPTIONS')}\n" + _help_paragraph(self._trf(
-            "Run '%s --help' for --non-interactive, --color, --progress, --verbose and --lang. A stream owns "
-            "stdout: --format, --json, --compact, --pretty, --pager and --field are refused."
-            if command["outputMode"] == "protocol-stream" and not command["external"] else
-            "Run '%s --help' for --format, --json, --compact, --non-interactive, --color and the others.",
-            self.program), width)
+        # A delegate reads none: every word after its pattern is the other program's, --help included.
+        if command["external"]:
+            sentence = self._trf(
+                "None is read: every word after '%s' goes to the other program, --help and --format included.",
+                self.program + " " + " ".join(command["pattern"]))
+        elif command["outputMode"] == "protocol-stream":
+            sentence = self._trf(
+                "Run '%s --help' for --non-interactive, --color, --progress, --verbose and --lang. A stream owns "
+                "stdout: --format, --json, --compact, --pretty, --pager and --field are refused.", self.program)
+        else:
+            sentence = self._trf(
+                "Run '%s --help' for --format, --json, --compact, --non-interactive, --color and the others.",
+                self.program)
+        text += f"\n{tr('GLOBAL OPTIONS')}\n" + _help_paragraph(sentence, width)
         return text
 
     def _family(self, prefix: Optional[str] = None, words: Optional[list] = None) -> list:

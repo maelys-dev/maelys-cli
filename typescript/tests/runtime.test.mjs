@@ -180,8 +180,12 @@ test('help names the choices of an operand, and leaves out of a stream the optio
       const program = new cli.Program('prog', 'Prog', '1', [
         cli.read('pick', 'pick', 'Choices.', () => ({ data: {} }), { operands: [
           cli.operand('SHELL', 'Shell.', { type: 'choice', choices: ['bash', 'zsh'] }),
-          cli.operand('NOTE', 'Note.', { required: false })] }),
+          cli.operand('NOTE', 'Note.', { required: false })], options: [
+          cli.option('--as', 'Named.', { name: 'KIND', type: 'choice', choices: ['bash', 'zsh'] }),
+          cli.option('--bare', 'Bare.', { name: 'VALUE', type: 'choice', choices: ['bash', 'zsh'] }),
+          cli.option('--text', 'Text.', { name: 'TEXT', type: 'string' })] }),
         cli.stream('pipe', 'pipe', 'Pipe.', () => ({ exitCode: 0 })),
+        cli.external('hand', 'hand', 'Hand over.', () => ({ exitCode: 0 })),
         cli.read('plain', 'plain', 'Plain.', () => ({ data: {} })),
       ], { translations: { fr: {} } });
       process.exitCode = await program.main(${JSON.stringify(words)});`;
@@ -192,7 +196,23 @@ test('help names the choices of an operand, and leaves out of a stream the optio
   assert.equal(result.status, 0, result.stderr);
   assert.match(result.stdout, /\n  SHELL +Shell\. One of: bash, zsh\.\n/);
   assert.match(result.stdout, /\n  NOTE +Note\.\n/);
-  assert.match(run(['help', 'pick'], 'fr_FR.UTF-8').stdout, /\n  SHELL +Shell\. Au choix : bash, zsh\.\n/);
+  // An option that names its value says its choices in a sentence; one that names none spells them in its label.
+  assert.match(result.stdout, /\n  --as KIND +Named\. One of: bash, zsh\.\n/);
+  assert.match(result.stdout, /\n  --bare bash\|zsh +Bare\.\n/);
+  assert.match(result.stdout, /\n  --text TEXT +Text\.\n/);
+  assert.match(result.stdout, /\n  --progress auto\|always\|never  Show/);
+  assert.equal(run(['pick', 'bash', '--as', 'zsh']).status, 0);
+  assert.equal(run(['pick', 'bash', '--as', 'fish']).status, 1);
+  const french = run(['help', 'pick'], 'fr_FR.UTF-8').stdout;
+  assert.match(french, /\n  SHELL +Shell\. Au choix : bash, zsh\.\n/);
+  assert.match(french, /\n  --as KIND +Named\. Au choix : bash, zsh\.\n/);
+  // A delegate reads no global option: its help lists none and says where every word goes.
+  result = run(['help', 'hand']);
+  assert.equal(result.status, 0, result.stderr);
+  assert(result.stdout.includes("\nGLOBAL OPTIONS\n  None is read: every word after 'prog hand' goes to the other program, --help and --format included.\n"), result.stdout);
+  for (const name of ['--format', '--json', '--color', '--lang', '--verbose'])
+    assert(!result.stdout.includes('\n  ' + name), name);
+  assert(run(['help', 'hand'], 'fr_FR.UTF-8').stdout.includes("Aucune n'est lue"));
   // The help of a stream keeps the global options it takes and drops the six the parser refuses on it.
   result = run(['help', 'pipe']);
   assert.equal(result.status, 0, result.stderr);
