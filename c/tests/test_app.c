@@ -2002,6 +2002,20 @@ static const maelys_cli_operand_t help_pick_operands[] = {
     {MAELYS_CLI_OPERAND_CHOICE("SHELL", "Shell.", shells)},
     {MAELYS_CLI_OPERAND_OPTIONAL("NOTE", "Note.")},
 };
+/* Three hundred words: a list no fixed buffer of the help holds, to be read
+ * whole in a label and in a sentence. */
+#define WORDS_10(p) p "0", p "1", p "2", p "3", p "4", p "5", p "6", p "7", p "8", p "9"
+#define WORDS_100(p) WORDS_10(p "0"), WORDS_10(p "1"), WORDS_10(p "2"), WORDS_10(p "3"), \
+    WORDS_10(p "4"), WORDS_10(p "5"), WORDS_10(p "6"), WORDS_10(p "7"), WORDS_10(p "8"), \
+    WORDS_10(p "9")
+static const char *const many_words[] = {WORDS_100("a"), WORDS_100("b"), WORDS_100("c"), NULL};
+static const maelys_cli_operand_t help_many_operands[] = {
+    {MAELYS_CLI_OPERAND_CHOICE("WORD", "Word.", many_words)},
+};
+static const maelys_cli_option_t help_many_options[] = {
+    {MAELYS_CLI_CHOICE("named", "Named.", many_words), .value_name = "KIND"},
+    {MAELYS_CLI_CHOICE("bare", "Bare.", many_words)},
+};
 static const maelys_cli_option_t help_pick_options[] = {
     {MAELYS_CLI_CHOICE("as", "Named.", shells), .value_name = "KIND", .default_text = "bash"},
     {MAELYS_CLI_CHOICE("bare", "Bare.", shells)},
@@ -2012,6 +2026,8 @@ static const maelys_cli_command_t help_commands[] = {
      MAELYS_CLI_OPERANDS(help_pick_operands), MAELYS_CLI_OPTIONS(help_pick_options)},
     {MAELYS_CLI_STREAM("pipe", "pipe", "Pipe.", command_exec)},
     {MAELYS_CLI_EXTERNAL("hand", "hand", "Hand over.", "prog-hand")},
+    {MAELYS_CLI_READ("many", "many", "Many.", command_make),
+     MAELYS_CLI_OPERANDS(help_many_operands), MAELYS_CLI_OPTIONS(help_many_options)},
 };
 static const maelys_cli_app_t help_app = {
     .program = "prog", .product = "Test Product", .version = "9.9.9",
@@ -2052,9 +2068,41 @@ static int test_help_values_and_streams(void) {
             !strcmp(refused[i], "--pager") ? "never" : !strcmp(refused[i], "--field") ? "x" : NULL;
         char *argv[] = {(char *)"pipe", (char *)refused[i], (char *)value, NULL};
         result = run_app(&help_app, value ? 3 : 2, argv);
-        CHECK(result.code == 1 && strstr(result.err, "is a stream command"));
+        CHECK(result.code == 1 && strstr(result.err, "'pipe' is a stream command "
+                "and does not support CLI output rendering.") &&
+            strstr(result.err, "Remove rendering flags; stdout is reserved for the declared "
+                "protocol stream."));
         release(&result);
     }
+    /* A stream is offered the global options it takes, and none of the six
+     * it refuses; the value of one it takes is completed as anywhere. */
+    result = RUN_IN(&help_app, "__complete", "--", "pipe", "--");
+    CHECK(result.code == 0 && !strcmp(result.out,
+        "--non-interactive\n--color\n--progress\n--verbose\n--lang\n--help\n"));
+    release(&result);
+    result = RUN_IN(&help_app, "__complete", "--", "pipe", "--f");
+    CHECK(result.code == 0 && !*result.out);
+    release(&result);
+    result = RUN_IN(&help_app, "__complete", "--", "pipe", "--color", "");
+    CHECK(result.code == 0 && !strcmp(result.out, "auto\nalways\nnever\n"));
+    release(&result);
+    result = RUN_IN(&help_app, "__complete", "--", "pick", "--f");
+    CHECK(result.code == 0 && !strcmp(result.out, "--format\n--field\n"));
+    release(&result);
+    /* A list of choices is read whole, in a label and in a sentence: three
+     * hundred words pass every buffer the help once wrote them in, and a
+     * list cut short named some of them as if they were all. */
+    result = RUN_IN(&help_app, "help", "many");
+    {
+        const char *label = result.out ? strstr(result.out, "  --bare a00|a01|") : NULL;
+        const char *named = result.out ? strstr(result.out, "Named. One of: a00, a01,") : NULL;
+        const char *operand = result.out ? strstr(result.out, "Word. One of: a00, a01,") : NULL;
+        CHECK(result.code == 0 && label && named && operand &&
+            strstr(label, "|b99|c00|") && strstr(label, "|c98|c99\n") &&
+            strstr(named, "c99.\n") && strstr(operand, "c99.\n") &&
+            strstr(operand, "b49,") && strstr(named, "b49,"));
+    }
+    release(&result);
     /* A delegate reads no global option: every word after its pattern is
      * the other program's, and its help sends nobody to --format. */
     result = RUN_IN(&help_app, "help", "hand");

@@ -209,7 +209,7 @@ test('help names the choices of an operand, and leaves out of a stream the optio
   // A delegate reads no global option: its help lists none and says where every word goes.
   result = run(['help', 'hand']);
   assert.equal(result.status, 0, result.stderr);
-  assert(result.stdout.includes("\nGLOBAL OPTIONS\n  None is read: every word after 'prog hand' goes to the other program, --help and --format included.\n"), result.stdout);
+  assert(result.stdout.includes("\nGLOBAL OPTIONS\n  None is read: every word after 'prog hand' goes to the other program, --help\n  and --format included.\n"), result.stdout);
   for (const name of ['--format', '--json', '--color', '--lang', '--verbose'])
     assert(!result.stdout.includes('\n  ' + name), name);
   assert(run(['help', 'hand'], 'fr_FR.UTF-8').stdout.includes("Aucune n'est lue"));
@@ -222,11 +222,56 @@ test('help names the choices of an operand, and leaves out of a stream the optio
   for (const words of refused) {
     const line = run(['pipe', ...words]);
     assert.equal(line.status, 1, words.join(' '));
-    assert(line.stderr.includes('refuses ' + words[0]), line.stderr);
+    // In C's words, and the hint with them: one text in the three runtimes.
+    assert(line.stderr.includes("'pipe' is a stream command and does not support CLI output rendering."), line.stderr);
+    assert(line.stderr.includes('Remove rendering flags; stdout is reserved for the declared protocol stream.'), line.stderr);
   }
   // Any other command lists them all.
   const plain = run(['help', 'plain']).stdout;
   for (const [name] of refused) assert(plain.includes('\n  ' + name), name);
+  // Completion offers a stream the global options it takes, and none of the six it refuses.
+  const offered = (...words) => run(['__complete', '--', ...words]).stdout.split('\n').filter(Boolean);
+  assert.deepEqual(offered('pipe', '--'), ['--non-interactive', '--color', '--progress', '--verbose', '--lang', '--help']);
+  assert.deepEqual(offered('pipe', '--f'), []);
+  assert.deepEqual(offered('pipe', '--color', ''), ['auto', 'always', 'never']);
+  assert.deepEqual(offered('plain', '--f'), ['--format', '--field']);
+});
+
+test('help folds at 80 columns, a text beside its label or below a long one', () => {
+  const moduleUrl = new URL('../dist/index.js', import.meta.url).href;
+  const long = 'A sentence long enough to pass the eighty columns of a line once it is put beside a label, and then some more words.';
+  const run = words => {
+    const source = `import * as cli from ${JSON.stringify(moduleUrl)};
+      const program = new cli.Program('prog', 'Prog', '1', [
+        cli.read('wide', 'wide', ${JSON.stringify(long)}, () => ({ data: {} }), { operands: [
+          cli.operand('TARGET', ${JSON.stringify(long)})], options: [
+          cli.option('--short', ${JSON.stringify(long)}),
+          cli.option('--a-name-far-too-long-for-the-column', ${JSON.stringify(long)}, { name: 'VALUE-OF-IT', type: 'string' }),
+          cli.option('--name', 'Naïve café: accents are one column each.', { name: 'NOM', type: 'string' })],
+          examples: [cli.example('wide target --short --name one --a-name-far-too-long-for-the-column a-value-that-makes-the-line-long', ${JSON.stringify(long)})] }),
+      ]);
+      process.exitCode = await program.main(${JSON.stringify(words)});`;
+    return spawnSync(process.execPath, ['--input-type=module', '-e', source], {
+      encoding: 'utf8', env: { ...process.env, MAELYS_CLI_FORMAT: '', MAELYS_CLI_LANG: '', LC_ALL: 'C' } });
+  };
+  for (const words of [['help', 'wide'], ['--help'], ['help']]) {
+    const result = run(words);
+    assert.equal(result.status, 0, result.stderr);
+    // No line passes the width but a line to copy, which stays whole as in C.
+    for (const line of result.stdout.split('\n'))
+      assert(line.length <= 80 || line.startsWith('  prog wide target'), line);
+  }
+  const text = run(['help', 'wide']).stdout;
+  // The purpose folds at the margin; a text folds under its own first word, beside the label.
+  assert(text.includes('\nA sentence long enough to pass the eighty columns of a line once it is put\nbeside a label, and then some more words.\n'), text);
+  assert.match(text, /\n  TARGET  A sentence long enough [^\n]*\n {10}[a-z]/);
+  assert.match(text, /\n  --short {23}A sentence long enough [^\n]*\n {32}[a-z]/);
+  // A label wider than the column stands alone, its text below, indented by six.
+  assert(text.includes('\n  --a-name-far-too-long-for-the-column VALUE-OF-IT\n      A sentence long enough'), text);
+  // The line to copy is whole, its sentence folded under it.
+  assert(text.includes('\n  prog wide target --short --name one --a-name-far-too-long-for-the-column a-value-that-makes-the-line-long\n    A sentence long enough'), text);
+  // The same text in data.text, whatever the format: it does not depend on a window.
+  assert.equal(JSON.parse(run(['help', 'wide', '--format', 'json']).stdout).data.text, text);
 });
 
 test('help keeps the separator and its operands, and puts [options] before it', () => {

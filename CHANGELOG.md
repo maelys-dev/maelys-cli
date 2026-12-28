@@ -26,6 +26,26 @@
   the other program, `--help` included. Its help says so under GLOBAL
   OPTIONS, in the three runtimes, and the Node runtime lists none. Three
   texts join the French table.
+- A stream command refused a rendering option in two texts: C said
+  `'ID' is a stream command and does not support CLI output rendering.`,
+  Python and Node `Command 'ID' owns its stdout and refuses --format.`,
+  each with its own hint. The three runtimes now say it in C's words, hint
+  included; `error.issues` names the option as before. Two texts leave the
+  French table.
+- Completion offers a stream command the global options it takes
+  (`--non-interactive`, `--color`, `--progress`, `--verbose`, `--lang`,
+  `--help`), in the three runtimes and in the static scripts of the Python
+  module. It offered none, though a stream refuses only the six rendering
+  options. A static script generated before this release keeps the former
+  behaviour until it is regenerated.
+- The Node help folds at 80 columns, as C folds what goes into `data.text`:
+  a text beside its label, or below a label wider than 28 columns, and a
+  line to copy whole. It wrote every entry on one line, whatever its
+  length, in columns of a fixed width.
+- The C help writes a list of choices whole. An option that names no value
+  lost the end of its choices past 160 bytes of label, and the sentence
+  `One of: ...` past 1024 bytes, with nothing to say so; Python and Node
+  never cut them.
 
 ## 0.16.2 - 2026-12-27
 

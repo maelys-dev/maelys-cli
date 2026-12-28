@@ -98,6 +98,8 @@ class Languages(unittest.TestCase):
         of a few words names them, and so does an option that names its value, where one that names none
         spells them in its label; a stream names the global options it takes and the six the parser refuses
         on it; a delegate reads none and says so; any other command is sent to --format and the others."""
+        # Three hundred words, as the C test declares them: a list read whole in a label and in a sentence.
+        many = [letter + f"{number:02d}" for letter in "abc" for number in range(100)]
         program = cli.Program("prog", "P", "1", [
             cli.read("pick", "pick", "Choices.", lambda i: ({}, 0), operands=[
                 cli.operand("SHELL", "Shell.", kind="choice", choices=["bash", "zsh"]),
@@ -108,6 +110,10 @@ class Languages(unittest.TestCase):
                 cli.option("--text", "Text.", cli.argument("TEXT"))]),
             cli.stream("pipe", "pipe", "Pipe.", lambda i: 0),
             cli.external("hand", "hand", "Hand over.", lambda i: 0),
+            cli.read("many", "many", "Many.", lambda i: ({}, 0), operands=[
+                cli.operand("WORD", "Word.", kind="choice", choices=many)], options=[
+                cli.option("--named", "Named.", cli.argument("KIND", "choice", choices=many)),
+                cli.option("--bare", "Bare.", cli.argument("VALUE", "choice", choices=many))]),
         ], translations={"fr": {}})
         general = "for --format, --json, --compact, --non-interactive"
         _, out, _ = run_in(program, "help", "pick")
@@ -129,7 +135,18 @@ class Languages(unittest.TestCase):
                       ["--field", "x"]):
             code, _, err = run_in(program, "pipe", *words)
             self.assertEqual(code, 1, words)
-            self.assertIn("refuses " + words[0], err)
+            # In C's words, and the hint with them: one text in the three runtimes.
+            self.assertIn("'pipe' is a stream command and does not support CLI output "
+                          "rendering.", err)
+            self.assertIn("Remove rendering flags; stdout is reserved for the declared protocol stream.", err)
+        _, out, _ = run_in(program, "help", "many")
+        label = out[out.index("  --bare a00|a01|"):]
+        self.assertIn("|b99|c00|", label)
+        self.assertIn("|c98|c99\n", label)
+        for start in ("Named. One of: a00, a01,", "Word. One of: a00, a01,"):
+            sentence = out[out.index(start):]
+            self.assertIn("b49,", sentence)
+            self.assertIn("c99.\n", sentence)
         # A delegate reads no global option: every word after its pattern is the other program's.
         _, out, _ = run_in(program, "help", "hand")
         self.assertNotIn("A stream owns stdout", out)
@@ -1389,7 +1406,9 @@ class Contract(unittest.TestCase):
             self.assertIn("'O|5|--level|ae|low high'", printed)
             self.assertIn("'O|5|--tag|ar|'", printed)
             self.assertIn("'O|4|--trace|h|'", printed)             # hidden: carried, to be skipped
-            self.assertIn("'O|g|--format|ae|text json jsonl'", printed)
+            # `o` marks the rendering options, which the script does not offer on a stream.
+            self.assertIn("'O|g|--format|aeo|text json jsonl'", printed)
+            self.assertIn("'O|g|--color|ae|auto always never'", printed)
             self.assertNotIn("|d'", printed)                       # no delegate here: nothing asks the program
             self.assertNotIn("complete.candidates", printed)       # a hidden command is not carried
             self.assertNotEqual(printed, hello.PROGRAM.completion_script(shell, static=False))
@@ -1458,7 +1477,11 @@ class Contract(unittest.TestCase):
         # After a delegate's pattern the words are the delegate's: none here, never this program's options.
         self.assertEqual(offered("tool", ""), [])
         self.assertEqual(offered("tool", "--"), [])
-        self.assertEqual(offered("pipe", "x", "--"), [])               # a stream takes no rendering option
+        # A stream is offered the global options it takes, never the six rendering options it refuses.
+        self.assertEqual(offered("pipe", "x", "--"),
+                         ["--non-interactive", "--color", "--progress", "--verbose", "--lang", "--help"])
+        self.assertEqual(offered("pipe", "x", "--f"), [])
+        self.assertEqual(offered("pipe", "--color", ""), ["auto", "always", "never"])
 
     def test_text_failure_and_format_environment(self) -> None:
         code, out, err = run("greet")

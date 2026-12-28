@@ -165,7 +165,7 @@ export function parse(program: Program, argv: string[]): Invocation {
     });
   }
   if (!command.available) throw new Failure(command.unavailableCode ?? "UNSUPPORTED", "Command '" + command.id + "' is not available in this build: " + command.unavailableReason, "Use another build of the product, or another command.");
-  if (command.outputMode === "protocol-stream" && rendering.length) throw refusal("VALIDATION_FAILED", "Command '" + command.id + "' owns its stdout and refuses " + rendering[0] + ".", "Set MAELYS_CLI_FORMAT=json in the environment to receive its failure envelope as JSON.", "RENDERING", rendering[0]);
+  if (command.outputMode === "protocol-stream" && rendering.length) throw refusal("VALIDATION_FAILED", "'" + command.id + "' is a stream command and does not support CLI output rendering.", "Remove rendering flags; stdout is reserved for the declared protocol stream.", "RENDERING", rendering[0]);
   if (invocation.format === "jsonl" && invocation.field === undefined && command.outputMode !== "json-records") throw refusal("VALIDATION_FAILED", "--format jsonl is accepted only by json-records commands, not '" + command.id + "'; add --field to render one member in jsonl.", "Use --format json.", "RENDERING", "--format");
   if (invocation.field !== undefined && invocation.format === "json" && formatRequested) throw refusal("VALIDATION_FAILED", "--field conflicts with --format json: a filtered envelope would not validate against the command's outputSchema.", "Use --format text or --format jsonl with --field.", "RENDERING", "--field");
   return invocation;

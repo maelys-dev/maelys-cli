@@ -5,6 +5,43 @@ import { completionTemplates } from "./completion-templates.js";
 import { descriptor, type Command, type Option, type Result } from "./catalog.js";
 import { Failure, formatTemplate, parseValue, refusal, stringify, validateValue, type Json, type Schema } from "./values.js";
 import { parse, environmentFormat, leadingGlobals, renderingOptions } from "./parser.js";
+
+// The help is folded as C folds it (c/src/app.c: help_wrap, help_entry_parts, display_width).
+const HELP_WIDTH = 80, HELP_LABEL_MAXIMUM = 28;
+const ZERO_WIDTH = [[0x0300, 0x036F], [0x1AB0, 0x1AFF], [0x1DC0, 0x1DFF], [0x20D0, 0x20FF], [0xFE00, 0xFE0F], [0xFE20, 0xFE2F], [0x200B, 0x200F], [0x2060, 0x2060], [0xFEFF, 0xFEFF]];
+const DOUBLE_WIDTH = [[0x1100, 0x115F], [0x2E80, 0xA4CF], [0xAC00, 0xD7A3], [0xF900, 0xFAFF], [0xFE30, 0xFE4F], [0xFF00, 0xFF60], [0xFFE0, 0xFFE6], [0x1F300, 0x1F64F], [0x1F900, 0x1F9FF], [0x20000, 0x3FFFD]];
+// Columns a text takes in a terminal: none for a combining mark or a zero-width character, two for the East
+// Asian wide and fullwidth ranges and for emoji, one otherwise.
+const displayWidth = (text: string): number => {
+  let width = 0;
+  for (const character of text) {
+    const code = character.codePointAt(0)!;
+    if (ZERO_WIDTH.some(([low, high]) => low <= code && code <= high)) continue;
+    width += DOUBLE_WIDTH.some(([low, high]) => low <= code && code <= high) ? 2 : 1;
+  }
+  return width;
+};
+// `text` folded between words so that no line passes `width`: the first line goes on at `column`, the next
+// ones start after `indent` spaces. With `groups`, a space inside [...] is no place to break, which keeps an
+// option and its value together in a usage. A word longer than a line stands alone on it.
+const fold = (text: string, column: number, indent: number, width: number, groups = false): string => {
+  const words: string[] = [];
+  let word = "", depth = 0;
+  for (const character of text) {
+    if (character === " " && !(groups && depth > 0)) { if (word) words.push(word); word = ""; continue; }
+    if (character === "[") depth++; else if (character === "]" && depth > 0) depth--;
+    word += character;
+  }
+  if (word) words.push(word);
+  let out = "", at = column;
+  words.forEach((piece, index) => {
+    const wide = displayWidth(piece);
+    if (index && at + 1 + wide > width && at > indent) { out += "\n" + " ".repeat(indent); at = indent; }
+    else if (index) { out += " "; at++; }
+    out += piece; at += wide;
+  });
+  return out;
+};
 import { fileFailure } from "./files.js";
 import { pagerArguments } from "./terminal.js";
 import { frameworkTranslations } from "./translations.js";
@@ -190,14 +227,24 @@ export class Program {
   }
   private tr(text: string): string { return this.options.translations?.[this.humanLanguage]?.[text] ?? frameworkTranslations[this.humanLanguage.toLowerCase()]?.[text] ?? text; }
   private help(commands: Command[], target?: Command, family?: string): string {
-    const out = [this.product + " " + this.version, "", this.tr(target?.purpose ?? this.options.guide ?? this.product), "", this.tr("USAGE")];
+    // Folded at 80 columns as C folds what goes into data.text, which is this text whatever the format: a
+    // label in its column and its text beside it, or below it when the label is wider than the column allows.
+    const width = HELP_WIDTH;
+    const entries = (rows: [string, string][]): string[] => {
+      const column = Math.max(0, ...rows.map(([label]) => displayWidth(label)).filter(wide => wide <= HELP_LABEL_MAXIMUM));
+      return rows.map(([label, text]) => displayWidth(label) <= column
+        ? "  " + label + " ".repeat(column - displayWidth(label) + 2) + fold(text, column + 4, column + 4, width)
+        : "  " + label + "\n" + " ".repeat(6) + fold(text, 6, 6, width));
+    };
+    const usage = (line: string) => "  " + fold(line, 2, 6, width, true);
+    const out = [this.product + " " + this.version, "", fold(this.tr(target?.purpose ?? this.options.guide ?? this.product), 0, 0, width), "", this.tr("USAGE")];
     if (target) {
-      out.push("  " + this.program + " " + helpSynopsis(target.usage, target.input.options.some(o => !o.required && !o.hidden)));
-      if (!target.available) out.push("  " + this.tr("Unavailable") + ": " + this.tr(target.unavailableReason ?? ""));
+      out.push(usage(this.program + " " + helpSynopsis(target.usage, target.input.options.some(o => !o.required && !o.hidden))));
+      if (!target.available) out.push("  " + fold(this.tr("Unavailable") + ": " + this.tr(target.unavailableReason ?? ""), 2, 2, width));
     } else if (this.defaultCommand && !family) out.push("  " + this.program + " [options] [-- OPERANDS]", "  " + this.program + " " + this.commandById(this.defaultCommand).pattern.join(" ") + " [options] [-- OPERANDS]");
     else out.push("  " + this.program + " " + (family ?? "COMMAND") + " [options]");
-    if (!target) out.push("", this.tr("COMMANDS"), ...commands.filter(c => !c.hidden).map(c => "  " + c.pattern.join(" ").padEnd(18) + this.tr(c.purpose) + (!c.available ? " (unavailable)" : "")));
-    if (target?.input.operands.length) out.push("", this.tr("OPERANDS"), ...target.input.operands.map(o => "  " + o.name.padEnd(18) + this.tr(o.summary) + (o.type === "choice" && o.choices?.length ? " " + this.tr("One of: %s.").replace("%s", o.choices.join(", ")) : "")));
+    if (!target) out.push("", this.tr("COMMANDS"), ...entries(commands.filter(c => !c.hidden).map(c => [c.pattern.join(" "), this.tr(c.purpose) + (!c.available ? " (unavailable)" : "")])));
+    if (target?.input.operands.length) out.push("", this.tr("OPERANDS"), ...entries(target.input.operands.map(o => [o.name, this.tr(o.summary) + (o.type === "choice" && o.choices?.length ? " " + this.tr("One of: %s.").replace("%s", o.choices.join(", ")) : "")])));
     // A stream owns stdout: its help leaves out the six global options the parser refuses on it. A delegate
     // reads none: every word after its pattern is the other program's, and its help says so.
     const stream = target?.outputMode === "protocol-stream" && !target.external;
@@ -207,9 +254,10 @@ export class Program {
     const choices = (o: Option) => o.argument?.type === "choice" && o.argument.choices?.length ? o.argument.choices : undefined;
     const label = (o: Option) => o.long + (o.argument ? " " + (o.argument.name === "VALUE" && choices(o) ? choices(o)!.join("|") : o.argument.name) : "");
     const text = (o: Option) => this.tr(o.summary) + (o.argument?.name !== "VALUE" && choices(o) ? " " + this.tr("One of: %s.").replace("%s", choices(o)!.join(", ")) : "");
-    if (opts.length) out.push("", this.tr("OPTIONS"), ...opts.map(o => "  " + (label(o).length < 23 ? label(o).padEnd(24) : label(o) + "  ") + text(o)));
-    if (target?.external) out.push("", this.tr("GLOBAL OPTIONS"), "  " + this.tr("None is read: every word after '%s' goes to the other program, --help and --format included.").replace("%s", this.program + " " + target.pattern.join(" ")));
-    if (target?.examples?.length) out.push("", this.tr("EXAMPLES"), ...target.examples.flatMap(e => ["  " + this.program + " " + e.words.join(" "), "    " + this.tr(e.summary)]));
+    if (opts.length) out.push("", this.tr("OPTIONS"), ...entries(opts.map(o => [label(o), text(o)])));
+    if (target?.external) out.push("", this.tr("GLOBAL OPTIONS"), "  " + fold(this.tr("None is read: every word after '%s' goes to the other program, --help and --format included.").replace("%s", this.program + " " + target.pattern.join(" ")), 2, 2, width));
+    // A line to copy stays one line whatever its length, as in C; the sentence below it folds.
+    if (target?.examples?.length) out.push("", this.tr("EXAMPLES"), ...target.examples.flatMap(e => ["  " + this.program + " " + e.words.join(" "), "    " + fold(this.tr(e.summary), 4, 4, width)]));
     return out.join("\n") + "\n";
   }
   private builtin(id: string, invocation: Invocation): Result {
@@ -254,10 +302,12 @@ export class Program {
     if (command && (command.hidden || !command.available)) command = undefined;
     if (!command && this.defaultCommand && previous.length && previous[0].startsWith("-") && !["--help", "--version"].includes(previous[0])) { command = this.commandById(this.defaultCommand); consumed = 0; }
     let candidates: string[] = [];
+    // The global options offered on a command: for a stream the ones it takes, without the rendering options it refuses.
+    const shared = (c: Command) => c.outputMode === "protocol-stream" ? this.globalOptions.filter(o => !renderingOptions.includes(o.long)) : this.globalOptions;
     const valueCandidates = (value: Option["argument"]) => value?.type === "choice" ? value.choices ?? [] : value?.type === "digest" ? (value.algorithms ?? []).map(a => a + ":") : [];
     if (!command) {
       candidates = shown.filter(c => c.pattern.length > previous.length && previous.every((word, i) => c.pattern[i] === word)).map(c => c.pattern[previous.length]);
-      if (this.defaultCommand && !previous.length && current.startsWith("-")) candidates.push(...[...this.commandById(this.defaultCommand).input.options, ...this.globalOptions].filter(o => !o.hidden).map(o => o.long));
+      if (this.defaultCommand && !previous.length && current.startsWith("-")) candidates.push(...[...this.commandById(this.defaultCommand).input.options, ...shared(this.commandById(this.defaultCommand))].filter(o => !o.hidden).map(o => o.long));
     } else if (!command.external) {
       const after = previous.slice(consumed), options = [...command.input.options, ...this.globalOptions];
       const expecting = after.at(-1)?.startsWith("--") && !after.at(-1)?.includes("=") ? options.find(o => o.long === after.at(-1) && o.argument) : undefined;
@@ -267,7 +317,7 @@ export class Program {
         candidates = valueCandidates(option?.argument).map(c => name + "=" + c);
       } else if (current.startsWith("--")) {
         const given = new Set(after.filter(w => w.startsWith("--")).map(w => w.split("=")[0]));
-        candidates = [...command.input.options, ...(command.outputMode === "protocol-stream" ? [] : this.globalOptions)].filter(o => !o.hidden && (o.repeatable || !given.has(o.long))).map(o => o.long);
+        candidates = [...command.input.options, ...shared(command)].filter(o => !o.hidden && (o.repeatable || !given.has(o.long))).map(o => o.long);
       } else if (["help", "describe"].includes(command.id) && !after.length) candidates = shown.map(c => c.id);
       else if (command.input.operands.length) {
         let position = 0;

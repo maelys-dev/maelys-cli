@@ -71,6 +71,16 @@ _BARE_WORD = object()
 # stdout. --color shapes the diagnostics on stderr and is accepted.
 RENDERING = ("--format", "--json", "--compact", "--pretty", "--pager", "--field")
 TRISTATE = ("auto", "always", "never")
+
+
+def _shared_options(command: dict) -> list:
+    """The global options completion offers on `command`: all of them, or for a stream the ones it takes,
+    without the rendering options it refuses (C: emit_option_candidates)."""
+    if command["outputMode"] != "protocol-stream":
+        return GLOBAL_OPTIONS
+    return [item for item in GLOBAL_OPTIONS if item["long"] not in RENDERING]
+
+
 SIZE_UNITS = {"": 1, "K": 1024, "M": 1024 ** 2, "G": 1024 ** 3, "T": 1024 ** 4}
 DURATION_UNITS = {"ms": 1, "s": 1000, "m": 60_000, "h": 3_600_000, "d": 86_400_000}
 # The values C holds in 64 bits: a number past them is refused there, and here.
@@ -620,10 +630,6 @@ _FRAMEWORK_TRANSLATIONS = {
             "La commande '%s' n'est pas disponible dans cette compilation : %s",
         'Use another build of the product, or another command.':
             'Utilisez une autre compilation du produit, ou une autre commande.',
-        "Command '%s' owns its stdout and refuses %s.":
-            "La commande '%s' possède sa sortie standard et refuse %s.",
-        'Set MAELYS_CLI_FORMAT=json in the environment to receive its failure envelope as JSON.':
-            "Définissez MAELYS_CLI_FORMAT=json dans l'environnement pour recevoir son enveloppe d'échec en JSON.",
         "--format jsonl is accepted only by json-records commands, not '%s'; add --field to render one member in jsonl.":
             "--format jsonl n'est accepté que par les commandes json-records, pas par '%s' ; ajoutez --field pour rendre un membre en jsonl.",
         "--format jsonl is accepted only by json-records commands, not 'help'; add --field to render one member in jsonl.":
@@ -2009,10 +2015,11 @@ def help_width(fmt: str = "text") -> int:
 # completion feels. Each of the three is builtin_complete of c/src/app.c, and _complete below, written in
 # its shell over one table of rows, `|`-separated:
 #   C|INDEX|PATTERN WORDS|ID|KIND    one shown, available command, in catalog order; KIND is c, s for a
-#                                    stream (no shared option) or d for a delegate (__complete is called)
+#                                    stream (no rendering option) or d for a delegate (__complete is called)
 #   O|INDEX|--LONG|FLAGS|VALUES      one option of command INDEX, or of every command when INDEX is g;
 #                                    FLAGS among a (takes an argument), e (its argument is a choice),
-#                                    h (hidden), r (repeatable), or - for none; VALUES space-separated
+#                                    h (hidden), o (a rendering option, which a stream is not offered),
+#                                    r (repeatable), or - for none; VALUES space-separated
 #   P|INDEX|FLAG|VALUES              one operand of command INDEX, in order; FLAG is v when variadic
 # A word the user typed is compared behind an `x` in fish, whose test would read `!`, `(` or `-n` as an
 # operator; bash and zsh compare inside [[ ]], which reads none. And fish 4 reads `?` in a pattern as
@@ -2126,7 +2133,7 @@ _@ID@_complete() {
             done
             for (( i = 0; i < ${#olong[@]}; i++ )); do
                 [[ ${oflags[i]} == *h* ]] && continue
-                [[ ${oflags[i]} == *g* && $bkind == s ]] && continue
+                [[ ${oflags[i]} == *o* && $bkind == s ]] && continue
                 [[ ${oflags[i]} == *r* || $given != *" ${olong[i]} "* ]] && out[${#out[@]}]=${olong[i]}
             done
         elif [[ ( $bid == help || $bid == describe ) && $m -eq 0 ]]; then
@@ -2271,7 +2278,7 @@ _@ID@_complete() {
             done
             for (( i = 1; i <= ${#olong}; i++ )); do
                 [[ ${oflags[i]} == *h* ]] && continue
-                [[ ${oflags[i]} == *g* && $bkind == s ]] && continue
+                [[ ${oflags[i]} == *o* && $bkind == s ]] && continue
                 [[ ${oflags[i]} == *r* || $given != *" ${olong[i]} "* ]] && out+=("${olong[i]}")
             done
         elif [[ ( $bid == help || $bid == describe ) && $m -eq 0 ]]; then
@@ -2474,7 +2481,7 @@ function __@ID@_complete
             while test $i -le $no
                 if string match -q -- '*h*' "$oflags[$i]"
                     true
-                else if string match -q -- '*g*' "$oflags[$i]"; and test "$bkind" = s
+                else if string match -q -- '*o*' "$oflags[$i]"; and test "$bkind" = s
                     true
                 else if string match -q -- '*r*' "$oflags[$i]"; or not contains -- "$olong[$i]" $given
                     set -a out $olong[$i]
@@ -3786,8 +3793,10 @@ class Program:
         def option_rows(index: str, options: list) -> None:
             for item in options:
                 value = item.get("argument")
+                # `o` marks a rendering option among the global ones: a stream is not offered it.
                 flags = ("a" if value is not None else "") + ("e" if (value or {}).get("type") == "choice" else "") \
-                    + ("h" if item.get("hidden") else "") + ("r" if item["repeatable"] else "")
+                    + ("h" if item.get("hidden") else "") + ("o" if index == "g" and item["long"] in RENDERING else "") \
+                    + ("r" if item["repeatable"] else "")
                 values = self._value_candidates(value) if value is not None else []
                 words.extend([item["long"], *values])
                 details.append(f"O|{index}|{item['long']}|{flags or '-'}|{' '.join(values)}")
@@ -3893,15 +3902,15 @@ class Program:
                           if len(other["pattern"]) > len(previous) and other["pattern"][:len(previous)] == previous]
             if default is not None and not previous and current.startswith("-"):
                 # At the root, a word with a dash may begin the line of the default command.
-                shared = [] if default["outputMode"] == "protocol-stream" else GLOBAL_OPTIONS
-                candidates += [item["long"] for item in default["options"] + shared if not item.get("hidden")]
+                candidates += [item["long"] for item in default["options"] + _shared_options(default)
+                               if not item.get("hidden")]
         elif command["external"]:
             # The words after a delegate's pattern are the delegate's, which this catalog does not hold:
             # none, and never this program's own options (section 9).
             pass
         else:
             after = previous[consumed:]
-            shared = [] if command["outputMode"] == "protocol-stream" else GLOBAL_OPTIONS
+            shared = _shared_options(command)
             expecting = None
             if after and after[-1].startswith("--") and "=" not in after[-1]:
                 expecting = next((item for item in command["options"] + GLOBAL_OPTIONS
@@ -4245,9 +4254,10 @@ class Program:
                         command['unavailable'],
                         hint="Use another build of the product, or another command.")
         if command["outputMode"] == "protocol-stream" and rendering:
-            raise _fail("VALIDATION_FAILED", "Command '%s' owns its stdout and refuses %s.", command['id'],
-                        rendering[0],
-                        hint="Set MAELYS_CLI_FORMAT=json in the environment to receive its failure envelope as JSON.",
+            # The words C refuses it in (maelys_cli_rendering_refused); the issue names the option.
+            raise _fail("VALIDATION_FAILED", "'%s' is a stream command and does not support CLI output rendering.",
+                        command['id'],
+                        hint="Remove rendering flags; stdout is reserved for the declared protocol stream.",
                         issue=("RENDERING", rendering[0]))
         if fmt == "jsonl" and field is None and command["outputMode"] != "json-records":
             raise _fail("VALIDATION_FAILED",

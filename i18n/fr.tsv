@@ -235,8 +235,6 @@ Unknown command '%s'.	Commande inconnue : '%s'.
 Run describe --summary and use one of the listed command identifiers.	Lancez describe --summary et utilisez un des identifiants de commande listés.
 Command '%s' is not available in this build: %s	La commande '%s' n'est pas disponible dans cette compilation : %s
 Use another build of the product, or another command.	Utilisez une autre compilation du produit, ou une autre commande.
-Command '%s' owns its stdout and refuses %s.	La commande '%s' possède sa sortie standard et refuse %s.
-Set MAELYS_CLI_FORMAT=json in the environment to receive its failure envelope as JSON.	Définissez MAELYS_CLI_FORMAT=json dans l'environnement pour recevoir son enveloppe d'échec en JSON.
 --format jsonl is accepted only by json-records commands, not '%s'; add --field to render one member in jsonl.	--format jsonl n'est accepté que par les commandes json-records, pas par '%s' ; ajoutez --field pour rendre un membre en jsonl.
 --format jsonl is accepted only by json-records commands, not 'help'; add --field to render one member in jsonl.	--format jsonl n'est accepté que par les commandes json-records, pas par 'help' ; ajoutez --field pour rendre un membre en jsonl.
 Use --format json.	Utilisez --format json.
