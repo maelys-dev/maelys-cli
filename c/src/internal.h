@@ -13,6 +13,13 @@
 /* Transport options accepted by every command with an envelope output. */
 const maelys_cli_option_t *maelys_cli_transport_options(size_t *out_count);
 
+/* The rendering options, without their dashes and NULL-terminated: the ones
+ * that choose or shape what a command writes on stdout, which a stream
+ * refuses (agent-cli/v2, section 5). The parser, the help and the completion
+ * read this one list. */
+extern const char *const maelys_cli_rendering_options[];
+int maelys_cli_option_is_rendering(const char *name);
+
 /* Iterates built-in commands followed by the product catalog. */
 size_t maelys_cli_app_command_count(const maelys_cli_app_t *app);
 const maelys_cli_command_t *maelys_cli_app_command_at(

@@ -612,6 +612,15 @@ static void group_members(const maelys_cli_command_t *command, const char *group
     }
 }
 
+const char *const maelys_cli_rendering_options[] = {
+    "format", "json", "compact", "pretty", "pager", "field", NULL};
+
+int maelys_cli_option_is_rendering(const char *name) {
+    for (size_t i = 0u; maelys_cli_rendering_options[i]; ++i)
+        if (!strcmp(name, maelys_cli_rendering_options[i])) return 1;
+    return 0;
+}
+
 /* The first rendering option the line wrote, the path of a rendering
  * refusal: what the caller has to take away. */
 static const char *first_rendering_option(const maelys_cli_invocation_t *out,
@@ -997,9 +1006,8 @@ int maelys_cli_rendering_refused(
             "protocol stream.",
             "'%s' is a stream command and does not support CLI output "
             "rendering.", command->id);
-        static const char *const rendering[] = {
-            "format", "json", "compact", "pretty", "pager", "field", NULL};
-        maelys_cli_error_issue(error, "RENDERING", "--%s", first_rendering_option(out, rendering));
+        maelys_cli_error_issue(error, "RENDERING", "--%s",
+            first_rendering_option(out, maelys_cli_rendering_options));
         return 1;
     }
     if (out->format == MAELYS_CLI_FORMAT_JSONL && !out->field &&

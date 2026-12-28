@@ -3173,11 +3173,16 @@ static int emit_candidate(maelys_cli_context_t *context, const char *word,
     return emitted;
 }
 
+/* The options not yet given, each once. `stream` leaves out the rendering
+ * options, which a stream refuses: of the global options it is offered the
+ * ones it takes (--non-interactive, --color, --progress, --verbose, --lang,
+ * --help), where it was offered none. */
 static int emit_option_candidates(maelys_cli_context_t *context,
     const maelys_cli_option_t *options, size_t count, const char *prefix,
-    const maelys_cli_invocation_t *given) {
+    const maelys_cli_invocation_t *given, int stream) {
     for (size_t i = 0u; i < count; ++i) {
         if (options[i].hidden) continue;
+        if (stream && maelys_cli_option_is_rendering(options[i].name)) continue;
         if (!options[i].repeatable &&
             maelys_cli_invocation_option(given, options[i].name))
             continue;
@@ -3366,10 +3371,9 @@ static int builtin_complete(maelys_cli_context_t *context) {
             const maelys_cli_option_t *transport =
                 maelys_cli_transport_options(&transport_count);
             if (emit_option_candidates(context, fallback->options,
-                    fallback->option_count, prefix, &none) != 0 ||
-                (fallback->output != MAELYS_CLI_OUTPUT_STREAM &&
-                 emit_option_candidates(context, transport, transport_count,
-                    prefix, &none) != 0))
+                    fallback->option_count, prefix, &none, 0) != 0 ||
+                emit_option_candidates(context, transport, transport_count,
+                    prefix, &none, fallback->output == MAELYS_CLI_OUTPUT_STREAM) != 0)
                 return maelys_cli_fail(context, MAELYS_CLI_CODE_IO_FAILED, NULL,
                     "Could not write candidates.");
         }
@@ -3466,10 +3470,9 @@ static int builtin_complete(maelys_cli_context_t *context) {
         size_t transport_count = 0u;
         const maelys_cli_option_t *transport = maelys_cli_transport_options(&transport_count);
         if (emit_option_candidates(context, command->options, command->option_count,
-                prefix, &partial) != 0 ||
-            (command->output != MAELYS_CLI_OUTPUT_STREAM &&
-             emit_option_candidates(context, transport, transport_count, prefix,
-                &partial) != 0))
+                prefix, &partial, 0) != 0 ||
+            emit_option_candidates(context, transport, transport_count, prefix,
+                &partial, command->output == MAELYS_CLI_OUTPUT_STREAM) != 0)
             return maelys_cli_fail(context, MAELYS_CLI_CODE_IO_FAILED, NULL,
                 "Could not write candidates.");
         return maelys_cli_finish_records(context, MAELYS_CLI_EXIT_OK);
@@ -3740,18 +3743,29 @@ static void help_entry_parts(FILE *stream, const char *const parts[],
                              const char *const styles[], size_t count,
                              const char *text, size_t label_width, size_t width,
                              int groups) {
-    char label[2048];
-    size_t used = 0u;
-    label[0] = '\0';
-    for (size_t i = 0u; i < count && used < sizeof(label); ++i)
-        used += (size_t)snprintf(label + used, sizeof(label) - used, "%s", parts[i]);
-    size_t wide = display_width(label, strlen(label));
+    /* The label whole, whatever its length: a list of choices has no bound
+     * a catalog states. Without memory it is written part by part, unwrapped. */
+    size_t length = 0u, wide = 0u;
+    for (size_t i = 0u; i < count; ++i) {
+        length += strlen(parts[i]);
+        wide += display_width(parts[i], strlen(parts[i]));
+    }
+    char *label = malloc(length + 1u);
+    if (label) {
+        size_t used = 0u;
+        for (size_t i = 0u; i < count; ++i) {
+            memcpy(label + used, parts[i], strlen(parts[i]));
+            used += strlen(parts[i]);
+        }
+        label[used] = '\0';
+    }
     (void)fputs("  ", stream);
-    if (wide <= label_width || 2u + wide <= width) {
+    if (wide <= label_width || 2u + wide <= width || !label) {
         for (size_t i = 0u; i < count; ++i) help_styled(stream, styles[i], parts[i]);
     } else {
         (void)help_wrap(stream, label, 2u, 8u, width, groups);
     }
+    free(label);
     if (wide <= label_width) {
         help_indent(stream, label_width - wide + 2u);
         (void)help_wrap(stream, text, label_width + 4u, label_width + 4u, width, 0);
@@ -3789,101 +3803,157 @@ static size_t help_width(const maelys_cli_context_t *context) {
         columns > HELP_WIDTH_MAXIMUM ? HELP_WIDTH_MAXIMUM : columns;
 }
 
+/* The choices of a value joined by `separator`, whole: a catalog states no
+ * bound on their number or their length, and a list cut short would name
+ * some of them as if they were all. Allocated; NULL without memory. */
+static char *choices_join(const char *const *choices, const char *separator) {
+    size_t gap = strlen(separator), length = 1u;
+    for (size_t i = 0u; choices[i]; ++i) length += strlen(choices[i]) + (i ? gap : 0u);
+    char *out = malloc(length);
+    if (!out) return NULL;
+    size_t used = 0u;
+    for (size_t i = 0u; choices[i]; ++i) {
+        if (i) {
+            memcpy(out + used, separator, gap);
+            used += gap;
+        }
+        memcpy(out + used, choices[i], strlen(choices[i]));
+        used += strlen(choices[i]);
+    }
+    out[used] = '\0';
+    return out;
+}
+
+/* A template of the framework in the language of the rendering, formatted
+ * at the length it takes. Allocated; NULL without memory. */
+static char *trf_alloc(const help_style_t *style, const char *format, ...)
+#if defined(__GNUC__) || defined(__clang__)
+    __attribute__((format(printf, 2, 3)))
+#endif
+    ;
+#if defined(__GNUC__) || defined(__clang__)
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wformat-nonliteral"
+#endif
+static char *trf_alloc(const help_style_t *style, const char *format, ...) {
+    const char *template = tr(style, format);
+    va_list arguments, measured;
+    va_start(arguments, format);
+    va_copy(measured, arguments);
+    int length = vsnprintf(NULL, 0u, template, measured);
+    va_end(measured);
+    char *out = length < 0 ? NULL : malloc((size_t)length + 1u);
+    if (out) (void)vsnprintf(out, (size_t)length + 1u, template, arguments);
+    va_end(arguments);
+    return out;
+}
+#if defined(__GNUC__) || defined(__clang__)
+#pragma GCC diagnostic pop
+#endif
+
+/* The pieces that are there, separated by one space. Allocated; NULL
+ * without memory. */
+static char *help_sentences(const char *const pieces[], size_t count) {
+    size_t length = 1u;
+    for (size_t i = 0u; i < count; ++i)
+        if (pieces[i] && *pieces[i]) length += strlen(pieces[i]) + 1u;
+    char *out = malloc(length);
+    if (!out) return NULL;
+    size_t used = 0u;
+    for (size_t i = 0u; i < count; ++i) {
+        if (!pieces[i] || !*pieces[i]) continue;
+        if (used) out[used++] = ' ';
+        memcpy(out + used, pieces[i], strlen(pieces[i]));
+        used += strlen(pieces[i]);
+    }
+    out[used] = '\0';
+    return out;
+}
+
+/* What the reader replaces in an option's spelling: nothing for a flag, the
+ * name the option gives its value, or its choices joined by "|" when it
+ * names none. `*owned` is what the caller frees. Without memory the choices
+ * give way to VALUE, whole or not at all. */
+static const char *option_value(const maelys_cli_option_t *option, char **owned) {
+    *owned = NULL;
+    if (option->kind == MAELYS_CLI_VALUE_NONE) return "";
+    if (option->value_name) return option->value_name;
+    if (option->kind == MAELYS_CLI_VALUE_CHOICE && option->choices)
+        *owned = choices_join(option->choices, "|");
+    return *owned ? *owned : "VALUE";
+}
+
 /* "--name VALUE", "--name a|b" or "--name": how an option is spelled, in
  * three parts: the name, what the reader replaces, and " (repeatable)". */
-static void option_label(const maelys_cli_option_t *option, char *name, size_t name_size,
-                         char *value, size_t value_size, char *suffix, size_t suffix_size,
-                         const help_style_t *style) {
-    value[0] = '\0';
-    if (option->kind == MAELYS_CLI_VALUE_CHOICE && option->choices &&
-        !option->value_name) {
-        size_t used = 0u;
-        for (size_t i = 0u; option->choices[i]; ++i) {
-            int written = snprintf(value + used, value_size - used, "%s%s",
-                i ? "|" : "", option->choices[i]);
-            if (written < 0 || (size_t)written >= value_size - used) break;
-            used += (size_t)written;
-        }
-    } else if (option->kind != MAELYS_CLI_VALUE_NONE) {
-        (void)snprintf(value, value_size, "%s",
-            option->value_name ? option->value_name : "VALUE");
-    }
+static const char *option_label(const maelys_cli_option_t *option, char *name, size_t name_size,
+                                char **owned, char *suffix, size_t suffix_size,
+                                const help_style_t *style) {
     (void)snprintf(name, name_size, "--%s", option->name);
     (void)snprintf(suffix, suffix_size, "%s%s", option->repeatable ? " " : "",
         option->repeatable ? tr(style, "(repeatable)") : "");
+    return option_value(option, owned);
 }
 
-/* "One of: a, b, c." for a value that is one of a few words, empty for any
- * other. An operand's label is its name, the one the usage writes, and an
- * option that names its value is labelled by that name: both say their
- * choices in a sentence. An option that names none spells them in its
- * label, and says them once. */
-static void choices_sentence(maelys_cli_value_kind_t kind, const char *const *choices,
-                             char *out, size_t size, const help_style_t *style) {
-    out[0] = '\0';
-    if (kind != MAELYS_CLI_VALUE_CHOICE || !choices) return;
-    char list[1024];
-    size_t used = 0u;
-    list[0] = '\0';
-    for (size_t i = 0u; choices[i]; ++i) {
-        int written = snprintf(list + used, sizeof(list) - used, "%s%s",
-            i ? ", " : "", choices[i]);
-        if (written < 0 || (size_t)written >= sizeof(list) - used) {
-            list[used] = '\0';
-            break;
-        }
-        used += (size_t)written;
-    }
-    if (*list) trf(out, size, style, "One of: %s.", list);
+/* "One of: a, b, c." for a value that is one of a few words, NULL for any
+ * other and without memory. An operand's label is its name, the one the
+ * usage writes, and an option that names its value is labelled by that
+ * name: both say their choices in a sentence. An option that names none
+ * spells them in its label, and says them once. Allocated. */
+static char *choices_sentence(maelys_cli_value_kind_t kind, const char *const *choices,
+                              const help_style_t *style) {
+    if (kind != MAELYS_CLI_VALUE_CHOICE || !choices || !choices[0]) return NULL;
+    char *list = choices_join(choices, ", ");
+    char *out = list ? trf_alloc(style, "One of: %s.", list) : NULL;
+    free(list);
+    return out;
 }
 
-static void option_text(const maelys_cli_option_t *option, char *out, size_t size,
-                        const help_style_t *style) {
-    char sentence[1100];
-    size_t used = (size_t)snprintf(out, size, "%s", tr(style, option->summary));
-    if (used >= size) return;
-    if (option->value_name) {
-        choices_sentence(option->kind, option->choices, sentence, sizeof(sentence), style);
-        if (*sentence) used += (size_t)snprintf(out + used, size - used, " %s", sentence);
-        if (used >= size) return;
-    }
-    if (option->default_text) {
-        trf(sentence, sizeof(sentence), style, "Default: %s.", option->default_text);
-        used += (size_t)snprintf(out + used, size - used, " %s", sentence);
-    }
-    if (used < size && option->required)
-        used += (size_t)snprintf(out + used, size - used, " %s", tr(style, "Required."));
-    if (used < size && option->depends_on) {
-        trf(sentence, sizeof(sentence), style, "Requires --%s.", option->depends_on);
-        used += (size_t)snprintf(out + used, size - used, " %s", sentence);
-    }
-    if (used < size && option->conflicts_with) {
-        trf(sentence, sizeof(sentence), style, "Conflicts with --%s.", option->conflicts_with);
-        (void)snprintf(out + used, size - used, " %s", sentence);
-    }
+/* What the help says of an option beside its label. Allocated; NULL
+ * without memory. */
+static char *option_text(const maelys_cli_option_t *option, const help_style_t *style) {
+    char *choices = option->value_name ?
+        choices_sentence(option->kind, option->choices, style) : NULL;
+    char *fallback = option->default_text ?
+        trf_alloc(style, "Default: %s.", option->default_text) : NULL;
+    char depends[160] = "", conflicts[160] = "";
+    if (option->depends_on)
+        trf(depends, sizeof(depends), style, "Requires --%s.", option->depends_on);
+    if (option->conflicts_with)
+        trf(conflicts, sizeof(conflicts), style, "Conflicts with --%s.", option->conflicts_with);
+    const char *pieces[] = {tr(style, option->summary), choices, fallback,
+        option->required ? tr(style, "Required.") : NULL, depends, conflicts};
+    char *out = help_sentences(pieces, sizeof(pieces) / sizeof(pieces[0]));
+    free(choices);
+    free(fallback);
+    return out;
 }
 
 static void options_help(FILE *stream, const maelys_cli_option_t *options,
                          size_t count, size_t width, const help_style_t *style) {
     size_t column = 0u;
-    char name[160], value[160], suffix[32], label[400];
+    char name[160], suffix[64];
     for (size_t i = 0u; i < count; ++i) {
         if (options[i].hidden) continue;
-        option_label(&options[i], name, sizeof(name), value, sizeof(value), suffix, sizeof(suffix),
-            style);
-        (void)snprintf(label, sizeof(label), "%s%s%s%s", name, *value ? " " : "", value, suffix);
-        size_t wide = display_width(label, strlen(label));
+        char *owned;
+        const char *value = option_label(&options[i], name, sizeof(name), &owned,
+            suffix, sizeof(suffix), style);
+        size_t wide = display_width(name, strlen(name)) + (*value ? 1u : 0u) +
+            display_width(value, strlen(value)) + display_width(suffix, strlen(suffix));
+        free(owned);
         if (wide <= HELP_LABEL_MAXIMUM && wide > column) column = wide;
     }
     for (size_t i = 0u; i < count; ++i) {
         if (options[i].hidden) continue;
-        char text[1024];
-        option_label(&options[i], name, sizeof(name), value, sizeof(value), suffix, sizeof(suffix),
-            style);
-        option_text(&options[i], text, sizeof(text), style);
+        char *owned;
+        const char *value = option_label(&options[i], name, sizeof(name), &owned,
+            suffix, sizeof(suffix), style);
+        char *text = option_text(&options[i], style);
         const char *parts[] = {name, *value ? " " : "", value, suffix};
         const char *styles[] = {style->option, "", style->placeholder, ""};
-        help_entry_parts(stream, parts, styles, 4u, text, column, width, 0);
+        help_entry_parts(stream, parts, styles, 4u,
+            text ? text : tr(style, options[i].summary), column, width, 0);
+        free(text);
+        free(owned);
     }
 }
 
@@ -3984,12 +4054,14 @@ static void command_help_text(
         help_heading(stream, style, "OPERANDS");
         for (size_t i = 0u; i < command->operand_count; ++i) {
             const maelys_cli_operand_t *operand = &command->operands[i];
-            char choices[1100];
-            choices_sentence(operand->kind, operand->choices, choices, sizeof(choices), style);
-            (void)snprintf(line, sizeof(line), "%s%s%s%s%s", tr(style, operand->summary),
-                *choices ? " " : "", choices,
-                operand->required ? "" : " ", operand->required ? "" : tr(style, "Optional."));
-            help_entry(stream, operand->name, style->placeholder, line, column, width, 0);
+            char *choices = choices_sentence(operand->kind, operand->choices, style);
+            const char *pieces[] = {tr(style, operand->summary), choices,
+                operand->required ? NULL : tr(style, "Optional.")};
+            char *text = help_sentences(pieces, sizeof(pieces) / sizeof(pieces[0]));
+            help_entry(stream, operand->name, style->placeholder,
+                text ? text : tr(style, operand->summary), column, width, 0);
+            free(text);
+            free(choices);
         }
     }
     size_t shown = 0u;
