@@ -486,7 +486,14 @@ Three forms, all generated from the catalog:
   sentence after the purpose says what changes what the reader types: a
   transaction shows a plan and `--apply` applies it, an `execute` command
   acts at once, a stream and a delegate own their output. A read says
-  nothing.
+  nothing. An operand that takes one of a few words names them after its
+  summary (`One of: bash, zsh, fish.`): an option spells its choices in its
+  label, an operand's label is its name, the one the usage writes. The
+  global options are one sentence that sends to `PROGRAM --help`; for a
+  stream it names the ones a stream takes and the six it refuses
+  (`--format`, `--json`, `--compact`, `--pretty`, `--pager`, `--field`),
+  the same six the parser refuses on it. The Node runtime lists the global
+  options under OPTIONS instead, and leaves those six out for a stream.
 - `PROGRAM help FAMILY`, or `PROGRAM FAMILY --help`, gives a family: the
   commands under an identifier (`note` holds `note.write`), which is the
   namespace `describe --summary --prefix` selects, each with its usage and

@@ -93,6 +93,41 @@ def run_in(program: cli.Program, *argv: str, **locale: "str | None") -> "tuple[i
 class Languages(unittest.TestCase):
     """The language of human text, as c/tests/test_app.c's test_languages and test_invalid_languages."""
 
+    def test_help_values_and_streams(self) -> None:
+        """What the help of a command says of values and of global options, as C: an operand that takes one
+        of a few words names them; a stream names the global options it takes and the six the parser refuses
+        on it, where any other command, a delegate included, is sent to --format and the others."""
+        program = cli.Program("prog", "P", "1", [
+            cli.read("pick", "pick", "Choices.", lambda i: ({}, 0), operands=[
+                cli.operand("SHELL", "Shell.", kind="choice", choices=["bash", "zsh"]),
+                cli.operand("NOTE", "Note.", required=False)]),
+            cli.stream("pipe", "pipe", "Pipe.", lambda i: 0),
+            cli.external("hand", "hand", "Hand over.", lambda i: 0),
+        ], translations={"fr": {}})
+        general = "for --format, --json, --compact, --non-interactive"
+        _, out, _ = run_in(program, "help", "pick")
+        self.assertIn("  SHELL  Shell. One of: bash, zsh.\n", out)
+        self.assertIn("  NOTE   Note. Optional.\n", out)
+        self.assertIn(general, out)
+        _, out, _ = run_in(program, "help", "pipe")
+        self.assertIn("GLOBAL OPTIONS\n  Run 'prog --help' for --non-interactive, --color, --progress, --verbose and\n"
+                      "  --lang. A stream owns stdout: --format, --json, --compact, --pretty, --pager\n"
+                      "  and --field are refused.\n", out)
+        # The six the help names are the six the parser refuses, each alone.
+        for words in (["--format", "json"], ["--json"], ["--compact"], ["--pretty"], ["--pager", "never"],
+                      ["--field", "x"]):
+            code, _, err = run_in(program, "pipe", *words)
+            self.assertEqual(code, 1, words)
+            self.assertIn("refuses " + words[0], err)
+        _, out, _ = run_in(program, "help", "hand")
+        self.assertNotIn("A stream owns stdout", out)
+        self.assertIn(general, out)
+        _, out, _ = run_in(program, "help", "pick", lang="fr_FR.UTF-8")
+        self.assertIn("  SHELL  Shell. Au choix : bash, zsh.\n", out)
+        _, out, _ = run_in(program, "help", "pipe", lang="fr_FR.UTF-8")
+        self.assertIn("Un flux possède stdout", out)
+        self.assertIn("--field sont refusées", " ".join(out.split()))
+
     def test_help_and_failures_in_french(self) -> None:
         program = language_program()
         code, out, _ = run_in(program, "--help", lang="fr_FR.UTF-8")

@@ -3,6 +3,9 @@ import { Failure, parseFlag, parseValue, refusal, type Json } from "./values.js"
 import { Invocation, type Program } from "./runtime.js";
 import type { Command, Option } from "./catalog.js";
 export const environmentFormat = () => process.env.MAELYS_CLI_FORMAT === "json" ? "json" : "text";
+// The global options a stream command refuses, since it owns stdout: the parser names the first one given,
+// and the help of such a command leaves them out.
+export const renderingOptions = ["--format", "--json", "--compact", "--pretty", "--pager", "--field"];
 // The index of the first word that is neither a global option nor the value it takes, as
 // maelys_cli_leading_globals does in C: --help is no global option here, being the word that selects the help.
 export function leadingGlobals(program: Program, argv: string[]): number {
@@ -101,7 +104,7 @@ export function parse(program: Program, argv: string[]): Invocation {
     seen.add(name);
     const declared = known.get(name) ?? program.globalOptions.find(o => o.long === name);
     if (declared?.argument && value === null) throw refusal("VALIDATION_FAILED", "Option " + name + " needs a value " + declared.argument.name + ".", "Run describe for this command and pass the option's argument.", "MISSING_VALUE", name);
-    if (["--format", "--json", "--compact", "--pretty", "--pager", "--field"].includes(name)) rendering.push(name);
+    if (renderingOptions.includes(name)) rendering.push(name);
     if (name === "--format") { invocation.format = String(parseValue(declared!.argument!, value!, "Option " + name, usage)); formatRequested = true; }
     else if (name === "--json") { invocation.format = parseFlag(value, name) ? "json" : "text"; formatRequested = true; }
     else if (name === "--compact") invocation.compact = parseFlag(value, name);

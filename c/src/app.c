@@ -3896,6 +3896,28 @@ static const char *effect_sentence(const maelys_cli_command_t *command,
     return NULL;
 }
 
+/* "One of: a, b, c." for an operand that takes one of a few words, empty
+ * for any other: an option spells its choices in its label, an operand's
+ * label is its name, the one the usage writes. */
+static void operand_choices(const maelys_cli_operand_t *operand, char *out, size_t size,
+                            const help_style_t *style) {
+    out[0] = '\0';
+    if (operand->kind != MAELYS_CLI_VALUE_CHOICE || !operand->choices) return;
+    char list[1024];
+    size_t used = 0u;
+    list[0] = '\0';
+    for (size_t i = 0u; operand->choices[i]; ++i) {
+        int written = snprintf(list + used, sizeof(list) - used, "%s%s",
+            i ? ", " : "", operand->choices[i]);
+        if (written < 0 || (size_t)written >= sizeof(list) - used) {
+            list[used] = '\0';
+            break;
+        }
+        used += (size_t)written;
+    }
+    if (*list) trf(out, size, style, "One of: %s.", list);
+}
+
 static void command_help_text(
     FILE *stream, const maelys_cli_app_t *app,
     const maelys_cli_command_t *command, size_t width, const help_style_t *style) {
@@ -3955,7 +3977,10 @@ static void command_help_text(
         help_heading(stream, style, "OPERANDS");
         for (size_t i = 0u; i < command->operand_count; ++i) {
             const maelys_cli_operand_t *operand = &command->operands[i];
-            (void)snprintf(line, sizeof(line), "%s%s%s", tr(style, operand->summary),
+            char choices[1100];
+            operand_choices(operand, choices, sizeof(choices), style);
+            (void)snprintf(line, sizeof(line), "%s%s%s%s%s", tr(style, operand->summary),
+                *choices ? " " : "", choices,
                 operand->required ? "" : " ", operand->required ? "" : tr(style, "Optional."));
             help_entry(stream, operand->name, style->placeholder, line, column, width, 0);
         }
@@ -3967,8 +3992,18 @@ static void command_help_text(
         help_heading(stream, style, "OPTIONS");
         options_help(stream, command->options, command->option_count, width, style);
     }
-    trf(line, sizeof(line), style, "Run '%s --help' for --format, --json, "
-        "--compact, --non-interactive, --color and the others.", app->program);
+    /* A stream owns stdout: its help names the global options it takes and
+     * the ones it refuses, the same six maelys_cli_rendering_refused() does,
+     * instead of sending the reader to --format. A delegate hands its line
+     * to another program and keeps the general sentence. */
+    if (command->output == MAELYS_CLI_OUTPUT_STREAM && !command->delegate)
+        trf(line, sizeof(line), style, "Run '%s --help' for --non-interactive, "
+            "--color, --progress, --verbose and --lang. A stream owns stdout: "
+            "--format, --json, --compact, --pretty, --pager and --field are "
+            "refused.", app->program);
+    else
+        trf(line, sizeof(line), style, "Run '%s --help' for --format, --json, "
+            "--compact, --non-interactive, --color and the others.", app->program);
     help_heading(stream, style, "GLOBAL OPTIONS");
     help_paragraph(stream, line, width, 0);
 }

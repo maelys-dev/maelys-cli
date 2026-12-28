@@ -192,6 +192,10 @@ _FRAMEWORK_TRANSLATIONS = {
             'Facultatif.',
         "Run '%s --help' for --format, --json, --compact, --non-interactive, --color and the others.":
             "Lancez '%s --help' pour --format, --json, --compact, --non-interactive, --color et les autres.",
+        "Run '%s --help' for --non-interactive, --color, --progress, --verbose and --lang. A stream owns stdout: --format, --json, --compact, --pretty, --pager and --field are refused.":
+            "Lancez '%s --help' pour --non-interactive, --color, --progress, --verbose et --lang. Un flux possède stdout : --format, --json, --compact, --pretty, --pager et --field sont refusées.",
+        'One of: %s.':
+            'Au choix : %s.',
         '%s - commands':
             '%s - commandes',
         '(unavailable in this build)':
@@ -3551,13 +3555,21 @@ class Program:
             column = max([display_width(item["name"]) for item in command["operands"]
                           if display_width(item["name"]) <= HELP_LABEL_MAXIMUM] or [0])
             text += f"\n{tr('OPERANDS')}\n" + "".join(
-                _help_entry(item["name"], tr(item["summary"]) + ("" if item["required"] else " " + tr("Optional.")),
+                _help_entry(item["name"], tr(item["summary"])
+                            + (" " + self._trf("One of: %s.", ", ".join(item["choices"]))
+                               if item.get("type") == "choice" and item.get("choices") else "")
+                            + ("" if item["required"] else " " + tr("Optional.")),
                             column, width,
                             style=self._style["placeholder"])
                 for item in command["operands"])
         if any(not item.get("hidden") for item in command["options"]):
             text += f"\n{tr('OPTIONS')}\n" + self._options_help(command["options"], width)
+        # A stream owns stdout: its help names the global options it takes and the six it refuses, as C does.
+        # A delegate hands its line to another program and keeps the general sentence.
         text += f"\n{tr('GLOBAL OPTIONS')}\n" + _help_paragraph(self._trf(
+            "Run '%s --help' for --non-interactive, --color, --progress, --verbose and --lang. A stream owns "
+            "stdout: --format, --json, --compact, --pretty, --pager and --field are refused."
+            if command["outputMode"] == "protocol-stream" and not command["external"] else
             "Run '%s --help' for --format, --json, --compact, --non-interactive, --color and the others.",
             self.program), width)
         return text
