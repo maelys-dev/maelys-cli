@@ -244,7 +244,7 @@ export class Program {
     } else if (this.defaultCommand && !family) out.push("  " + this.program + " [options] [-- OPERANDS]", "  " + this.program + " " + this.commandById(this.defaultCommand).pattern.join(" ") + " [options] [-- OPERANDS]");
     else out.push("  " + this.program + " " + (family ?? "COMMAND") + " [options]");
     if (!target) out.push("", this.tr("COMMANDS"), ...entries(commands.filter(c => !c.hidden).map(c => [c.pattern.join(" "), this.tr(c.purpose) + (!c.available ? " (unavailable)" : "")])));
-    if (target?.input.operands.length) out.push("", this.tr("OPERANDS"), ...entries(target.input.operands.map(o => [o.name, this.tr(o.summary) + (o.type === "choice" && o.choices?.length ? " " + this.tr("One of: %s.").replace("%s", o.choices.join(", ")) : "")])));
+    if (target?.input.operands.length) out.push("", this.tr("OPERANDS"), ...entries(target.input.operands.map(o => [o.name, this.tr(o.summary) + (o.type === "choice" && o.choices?.length ? " " + this.tr("One of: %s.").replace("%s", o.choices.join(", ")) : "") + (o.required ? "" : " " + this.tr("Optional."))])));
     // A stream owns stdout: its help leaves out the six global options the parser refuses on it. A delegate
     // reads none: every word after its pattern is the other program's, and its help says so.
     const stream = target?.outputMode === "protocol-stream" && !target.external;
@@ -253,7 +253,15 @@ export class Program {
     // An option that names no value spells its choices in its label; one that names it says them in a sentence.
     const choices = (o: Option) => o.argument?.type === "choice" && o.argument.choices?.length ? o.argument.choices : undefined;
     const label = (o: Option) => o.long + (o.argument ? " " + (o.argument.name === "VALUE" && choices(o) ? choices(o)!.join("|") : o.argument.name) : "");
-    const text = (o: Option) => this.tr(o.summary) + (o.argument?.name !== "VALUE" && choices(o) ? " " + this.tr("One of: %s.").replace("%s", choices(o)!.join(", ")) : "");
+    // Then its default, whether it is required, and what it requires or conflicts with: an option with its dashes,
+    // an operand as the usage writes it (C: option_text).
+    const named = (template: string, name: string) => name.startsWith("--") ? this.tr(template.replace("%s", "--%s")).replace("%s", name.slice(2)) : this.tr(template).replace("%s", name);
+    const text = (o: Option) => [this.tr(o.summary),
+      ...(o.argument?.name !== "VALUE" && choices(o) ? [this.tr("One of: %s.").replace("%s", choices(o)!.join(", "))] : []),
+      ...(o.default !== undefined ? [this.tr("Default: %s.").replace("%s", o.default)] : []),
+      ...(o.required ? [this.tr("Required.")] : []),
+      ...o.requires.map(name => named("Requires %s.", name)),
+      ...o.conflictsWith.map(name => named("Conflicts with %s.", name))].join(" ");
     if (opts.length) out.push("", this.tr("OPTIONS"), ...entries(opts.map(o => [label(o), text(o)])));
     if (target?.external) out.push("", this.tr("GLOBAL OPTIONS"), "  " + fold(this.tr("None is read: every word after '%s' goes to the other program, --help and --format included.").replace("%s", this.program + " " + target.pattern.join(" ")), 2, 2, width));
     // A line to copy stays one line whatever its length, as in C; the sentence below it folds.

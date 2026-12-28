@@ -3915,16 +3915,36 @@ static char *option_text(const maelys_cli_option_t *option, const help_style_t *
         choices_sentence(option->kind, option->choices, style) : NULL;
     char *fallback = option->default_text ?
         trf_alloc(style, "Default: %s.", option->default_text) : NULL;
-    char depends[160] = "", conflicts[160] = "";
-    if (option->depends_on)
-        trf(depends, sizeof(depends), style, "Requires --%s.", option->depends_on);
-    if (option->conflicts_with)
+    /* Every option it requires, as describe lists them: the one .depends_on
+     * names, then those of .depends_on_all. */
+    char *depends = NULL;
+    for (size_t d = 0u; ; ++d) {
+        const char *name = d == 0u ? option->depends_on :
+            option->depends_on_all ? option->depends_on_all[d - 1u] : NULL;
+        if (!name && d > 0u) break;
+        if (!name) continue;
+        char one[160];
+        trf(one, sizeof(one), style, "Requires --%s.", name);
+        const char *both[] = {depends, one};
+        char *joined = help_sentences(both, 2u);
+        free(depends);
+        depends = joined;
+        if (!depends) break;
+    }
+    /* What it conflicts with is an option, named with its dashes, or an
+     * operand of the command, named as the usage writes it: describe makes
+     * the same difference in conflictsWith. */
+    char conflicts[160] = "";
+    if (option->conflicts_with && conflicts_with_operand(option))
+        trf(conflicts, sizeof(conflicts), style, "Conflicts with %s.", option->conflicts_with);
+    else if (option->conflicts_with)
         trf(conflicts, sizeof(conflicts), style, "Conflicts with --%s.", option->conflicts_with);
     const char *pieces[] = {tr(style, option->summary), choices, fallback,
         option->required ? tr(style, "Required.") : NULL, depends, conflicts};
     char *out = help_sentences(pieces, sizeof(pieces) / sizeof(pieces[0]));
     free(choices);
     free(fallback);
+    free(depends);
     return out;
 }
 
