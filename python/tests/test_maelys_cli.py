@@ -107,7 +107,9 @@ class Languages(unittest.TestCase):
                 cli.option("--as", "Named.", cli.argument("KIND", "choice", choices=["bash", "zsh"]),
                            default="bash"),
                 cli.option("--bare", "Bare.", cli.argument("VALUE", "choice", choices=["bash", "zsh"])),
-                cli.option("--text", "Text.", cli.argument("TEXT"))]),
+                cli.option("--text", "Text.", cli.argument("TEXT")),
+                cli.option("--solo", "Solo.", conflicts_with=("NOTE",)),
+                cli.option("--both", "Both.", requires=("--solo", "--text"), conflicts_with=("--as",))]),
             cli.stream("pipe", "pipe", "Pipe.", lambda i: 0),
             cli.external("hand", "hand", "Hand over.", lambda i: 0),
             cli.read("many", "many", "Many.", lambda i: ({}, 0), operands=[
@@ -122,6 +124,10 @@ class Languages(unittest.TestCase):
         self.assertIn("  --as KIND        Named. One of: bash, zsh. Default: bash.\n", out)
         self.assertIn("  --bare bash|zsh  Bare.\n", out)
         self.assertIn("  --text TEXT      Text.\n", out)
+        # An operand is named as the usage writes it, an option with its dashes, as C.
+        self.assertIn("  --solo           Solo. Conflicts with NOTE.\n", out)
+        self.assertIn("  --both           Both. Requires --solo. Requires --text. Conflicts with --as.\n", out)
+        self.assertNotIn("--NOTE", out)
         self.assertIn(general, out)
         # The named value takes what the sentence names, and nothing else.
         self.assertEqual(run_in(program, "pick", "bash", "--as", "zsh")[0], 0)
@@ -156,6 +162,8 @@ class Languages(unittest.TestCase):
         _, out, _ = run_in(program, "help", "pick", lang="fr_FR.UTF-8")
         self.assertIn("  SHELL  Shell. Au choix : bash, zsh.\n", out)
         self.assertIn("Named. Au choix : bash, zsh.", out)
+        self.assertIn("Solo. Incompatible avec NOTE.", out)
+        self.assertIn("Exige --solo. Exige --text. Incompatible avec --as.", out)
         _, out, _ = run_in(program, "help", "hand", lang="fr_FR.UTF-8")
         self.assertIn("Aucune n'est lue", out)
         self.assertIn("'prog hand'", out)

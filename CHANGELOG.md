@@ -46,6 +46,15 @@
   lost the end of its choices past 160 bytes of label, and the sentence
   `One of: ...` past 1024 bytes, with nothing to say so; Python and Node
   never cut them.
+- The help names what an option conflicts with as `describe` does: an
+  option with its dashes, an operand as the usage writes it. C wrote
+  `Conflicts with --COMMAND_ID.` for an operand, where Python wrote
+  `Conflicts with COMMAND_ID.`. C also names every option an option
+  requires, those of `.depends_on_all` after the one of `.depends_on`,
+  where it named the first only.
+- The Node help says of an option what C and Python say beside its label:
+  its default, `Required.`, what it requires and what it conflicts with;
+  and `Optional.` of an operand that is. It wrote the summary alone.
 
 ## 0.16.2 - 2026-12-27
 

@@ -2016,10 +2016,16 @@ static const maelys_cli_option_t help_many_options[] = {
     {MAELYS_CLI_CHOICE("named", "Named.", many_words), .value_name = "KIND"},
     {MAELYS_CLI_CHOICE("bare", "Bare.", many_words)},
 };
+static const char *const both_requires[] = {"text", NULL};
 static const maelys_cli_option_t help_pick_options[] = {
     {MAELYS_CLI_CHOICE("as", "Named.", shells), .value_name = "KIND", .default_text = "bash"},
     {MAELYS_CLI_CHOICE("bare", "Bare.", shells)},
     {MAELYS_CLI_STRING("text", "TEXT", "Text.")},
+    /* What an option conflicts with is an option or an operand, and what it
+     * requires may be several options. */
+    {MAELYS_CLI_FLAG("solo", "Solo."), .conflicts_with = "NOTE"},
+    {MAELYS_CLI_FLAG("both", "Both."), .depends_on = "solo", .depends_on_all = both_requires,
+     .conflicts_with = "as"},
 };
 static const maelys_cli_command_t help_commands[] = {
     {MAELYS_CLI_READ("pick", "pick", "Choices.", command_make),
@@ -2047,6 +2053,12 @@ static int test_help_values_and_streams(void) {
         strstr(result.out, "  --as KIND        Named. One of: bash, zsh. Default: bash.\n") &&
         strstr(result.out, "  --bare bash|zsh  Bare.\n") &&
         strstr(result.out, "  --text TEXT      Text.\n") &&
+        /* An operand is named as the usage writes it, an option with its
+         * dashes; every option required is named, as describe lists them. */
+        strstr(result.out, "  --solo           Solo. Conflicts with NOTE.\n") &&
+        strstr(result.out, "  --both           Both. Requires --solo. Requires --text. "
+            "Conflicts with --as.\n") &&
+        !strstr(result.out, "--NOTE") &&
         strstr(result.out, "for --format, --json, --compact, --non-interactive"));
     release(&result);
     /* The named value takes what the sentence names, and nothing else. */
@@ -2114,7 +2126,9 @@ static int test_help_values_and_streams(void) {
     locale_is(NULL, NULL, "fr_FR.UTF-8");
     result = RUN_IN(&help_app, "help", "pick");
     CHECK(result.code == 0 && strstr(result.out, "  SHELL  Shell. Au choix : bash, zsh.\n") &&
-        strstr(result.out, "Named. Au choix : bash, zsh."));
+        strstr(result.out, "Named. Au choix : bash, zsh.") &&
+        strstr(result.out, "Solo. Incompatible avec NOTE.") &&
+        strstr(result.out, "Exige --solo. Exige --text. Incompatible avec --as."));
     release(&result);
     result = RUN_IN(&help_app, "help", "hand");
     CHECK(result.code == 0 && strstr(result.out, "Aucune n'est lue") &&

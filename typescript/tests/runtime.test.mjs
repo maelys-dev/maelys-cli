@@ -181,9 +181,12 @@ test('help names the choices of an operand, and leaves out of a stream the optio
         cli.read('pick', 'pick', 'Choices.', () => ({ data: {} }), { operands: [
           cli.operand('SHELL', 'Shell.', { type: 'choice', choices: ['bash', 'zsh'] }),
           cli.operand('NOTE', 'Note.', { required: false })], options: [
-          cli.option('--as', 'Named.', { name: 'KIND', type: 'choice', choices: ['bash', 'zsh'] }),
+          cli.option('--as', 'Named.', { name: 'KIND', type: 'choice', choices: ['bash', 'zsh'] }, { default: 'bash' }),
           cli.option('--bare', 'Bare.', { name: 'VALUE', type: 'choice', choices: ['bash', 'zsh'] }),
-          cli.option('--text', 'Text.', { name: 'TEXT', type: 'string' })] }),
+          cli.option('--text', 'Text.', { name: 'TEXT', type: 'string' }),
+          cli.option('--must', 'Must.', { name: 'TEXT', type: 'string' }, { required: true }),
+          cli.option('--solo', 'Solo.', undefined, { conflictsWith: ['NOTE'] }),
+          cli.option('--both', 'Both.', undefined, { requires: ['--solo', '--text'], conflictsWith: ['--as'] })] }),
         cli.stream('pipe', 'pipe', 'Pipe.', () => ({ exitCode: 0 })),
         cli.external('hand', 'hand', 'Hand over.', () => ({ exitCode: 0 })),
         cli.read('plain', 'plain', 'Plain.', () => ({ data: {} })),
@@ -195,17 +198,26 @@ test('help names the choices of an operand, and leaves out of a stream the optio
   let result = run(['help', 'pick']);
   assert.equal(result.status, 0, result.stderr);
   assert.match(result.stdout, /\n  SHELL +Shell\. One of: bash, zsh\.\n/);
-  assert.match(result.stdout, /\n  NOTE +Note\.\n/);
+  assert.match(result.stdout, /\n  NOTE +Note\. Optional\.\n/);
   // An option that names its value says its choices in a sentence; one that names none spells them in its label.
-  assert.match(result.stdout, /\n  --as KIND +Named\. One of: bash, zsh\.\n/);
+  assert.match(result.stdout, /\n  --as KIND +Named\. One of: bash, zsh\. Default: bash\.\n/);
+  // What an option requires or conflicts with, as C and Python say it: an option with its dashes, an operand
+  // as the usage writes it.
+  assert.match(result.stdout, /\n  --must TEXT +Must\. Required\.\n/);
+  assert.match(result.stdout, /\n  --solo +Solo\. Conflicts with NOTE\.\n/);
+  assert(result.stdout.replace(/\s+/g, ' ').includes(' --both Both. Requires --solo. Requires --text. Conflicts with --as. '), result.stdout);
+  assert(!result.stdout.includes('--NOTE'));
   assert.match(result.stdout, /\n  --bare bash\|zsh +Bare\.\n/);
   assert.match(result.stdout, /\n  --text TEXT +Text\.\n/);
   assert.match(result.stdout, /\n  --progress auto\|always\|never  Show/);
-  assert.equal(run(['pick', 'bash', '--as', 'zsh']).status, 0);
-  assert.equal(run(['pick', 'bash', '--as', 'fish']).status, 1);
+  assert.equal(run(['pick', 'bash', '--as', 'zsh', '--must', 'x']).status, 0);
+  assert.equal(run(['pick', 'bash', '--as', 'fish', '--must', 'x']).status, 1);
   const french = run(['help', 'pick'], 'fr_FR.UTF-8').stdout;
   assert.match(french, /\n  SHELL +Shell\. Au choix : bash, zsh\.\n/);
-  assert.match(french, /\n  --as KIND +Named\. Au choix : bash, zsh\.\n/);
+  assert.match(french, /\n  --as KIND +Named\. Au choix : bash, zsh\. Par défaut : bash\.\n/);
+  assert.match(french, /\n  NOTE +Note\. Facultatif\.\n/);
+  assert.match(french, /\n  --solo +Solo\. Incompatible avec NOTE\.\n/);
+  assert(french.replace(/\s+/g, ' ').includes('Both. Exige --solo. Exige --text. Incompatible avec --as.'));
   // A delegate reads no global option: its help lists none and says where every word goes.
   result = run(['help', 'hand']);
   assert.equal(result.status, 0, result.stderr);

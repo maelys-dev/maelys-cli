@@ -490,7 +490,11 @@ Three forms, all generated from the catalog:
   that names no value spells them in its label (`--color
   auto|always|never`). An operand's label is its name, the one the usage
   writes, and an option that names its value is labelled by that name: both
-  say the words after their summary (`One of: bash, zsh, fish.`). The
+  say the words after their summary (`One of: bash, zsh, fish.`). Then
+  an option says its default, `Required.`, every option it requires and
+  what it conflicts with, an option with its dashes and an operand as the
+  usage writes it, the difference `conflictsWith` makes in `describe`; an
+  operand that may be left out says `Optional.`. The
   global options are one sentence that sends to `PROGRAM --help`; for a
   stream it names the ones a stream takes and the six it refuses
   (`--format`, `--json`, `--compact`, `--pretty`, `--pager`, `--field`),
