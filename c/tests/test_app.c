@@ -1993,16 +1993,23 @@ static void locale_is(const char *lc_all, const char *lc_messages, const char *l
 
 /* What the help of a command says of values and of global options. An
  * operand that takes one of a few words names them: its label is its name,
- * so the words go in its text. A stream owns stdout: its help names the
- * global options it takes and the six the parser refuses on it, where any
- * other command, a delegate included, is sent to --format and the others. */
+ * so the words go in its text. So does an option that names its value; one
+ * that names none spells them in its label, once. A stream owns stdout: its
+ * help names the global options it takes and the six the parser refuses on
+ * it. A delegate reads none, and its help says so; any other command is
+ * sent to --format and the others. */
 static const maelys_cli_operand_t help_pick_operands[] = {
     {MAELYS_CLI_OPERAND_CHOICE("SHELL", "Shell.", shells)},
     {MAELYS_CLI_OPERAND_OPTIONAL("NOTE", "Note.")},
 };
+static const maelys_cli_option_t help_pick_options[] = {
+    {MAELYS_CLI_CHOICE("as", "Named.", shells), .value_name = "KIND", .default_text = "bash"},
+    {MAELYS_CLI_CHOICE("bare", "Bare.", shells)},
+    {MAELYS_CLI_STRING("text", "TEXT", "Text.")},
+};
 static const maelys_cli_command_t help_commands[] = {
     {MAELYS_CLI_READ("pick", "pick", "Choices.", command_make),
-     MAELYS_CLI_OPERANDS(help_pick_operands)},
+     MAELYS_CLI_OPERANDS(help_pick_operands), MAELYS_CLI_OPTIONS(help_pick_options)},
     {MAELYS_CLI_STREAM("pipe", "pipe", "Pipe.", command_exec)},
     {MAELYS_CLI_EXTERNAL("hand", "hand", "Hand over.", "prog-hand")},
 };
@@ -2021,7 +2028,17 @@ static int test_help_values_and_streams(void) {
     CHECK(result.code == 0 &&
         strstr(result.out, "  SHELL  Shell. One of: bash, zsh.\n") &&
         strstr(result.out, "  NOTE   Note. Optional.\n") &&
+        strstr(result.out, "  --as KIND        Named. One of: bash, zsh. Default: bash.\n") &&
+        strstr(result.out, "  --bare bash|zsh  Bare.\n") &&
+        strstr(result.out, "  --text TEXT      Text.\n") &&
         strstr(result.out, "for --format, --json, --compact, --non-interactive"));
+    release(&result);
+    /* The named value takes what the sentence names, and nothing else. */
+    result = RUN_IN(&help_app, "pick", "bash", "--as", "zsh");
+    CHECK(result.code == 0);
+    release(&result);
+    result = RUN_IN(&help_app, "pick", "bash", "--as", "fish");
+    CHECK(result.code == 1);
     release(&result);
     result = RUN_IN(&help_app, "help", "pipe");
     CHECK(result.code == 0 &&
@@ -2038,13 +2055,22 @@ static int test_help_values_and_streams(void) {
         CHECK(result.code == 1 && strstr(result.err, "is a stream command"));
         release(&result);
     }
+    /* A delegate reads no global option: every word after its pattern is
+     * the other program's, and its help sends nobody to --format. */
     result = RUN_IN(&help_app, "help", "hand");
     CHECK(result.code == 0 && !strstr(result.out, "A stream owns stdout") &&
-        strstr(result.out, "for --format, --json, --compact, --non-interactive"));
+        !strstr(result.out, "Run 'prog --help'") &&
+        strstr(result.out, "GLOBAL OPTIONS\n  None is read: every word after 'prog hand' goes "
+            "to the other program, --help\n  and --format included.\n"));
     release(&result);
     locale_is(NULL, NULL, "fr_FR.UTF-8");
     result = RUN_IN(&help_app, "help", "pick");
-    CHECK(result.code == 0 && strstr(result.out, "  SHELL  Shell. Au choix : bash, zsh.\n"));
+    CHECK(result.code == 0 && strstr(result.out, "  SHELL  Shell. Au choix : bash, zsh.\n") &&
+        strstr(result.out, "Named. Au choix : bash, zsh."));
+    release(&result);
+    result = RUN_IN(&help_app, "help", "hand");
+    CHECK(result.code == 0 && strstr(result.out, "Aucune n'est lue") &&
+        strstr(result.out, "'prog hand'"));
     release(&result);
     result = RUN_IN(&help_app, "help", "pipe");
     CHECK(result.code == 0 && strstr(result.out, "Un flux poss") &&

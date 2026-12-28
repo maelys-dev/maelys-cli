@@ -44,6 +44,8 @@ static const maelys_cli_translation_t translations[] = {
      "Lancez '%s --help' pour --non-interactive, --color, --progress, --verbose et --lang. Un flux possède stdout : --format, --json, --compact, --pretty, --pager et --field sont refusées."},
     {"One of: %s.",
      "Au choix : %s."},
+    {"None is read: every word after '%s' goes to the other program, --help and --format included.",
+     "Aucune n'est lue : chaque mot après '%s' part à l'autre programme, --help et --format compris."},
     {"%s - commands",
      "%s - commandes"},
     {"(unavailable in this build)",

@@ -7,14 +7,25 @@
   in the three runtimes and in the manual page. An option already spelled
   its choices in its label; an operand's label is its name, so the help said
   nothing of them.
+- An option that names its value and takes one of a few words says them the
+  same way: `--as KIND  Output kind. One of: bash, zsh. Default: bash.`.
+  Labelled by its name, it showed no choice at all. An option that names no
+  value keeps them in its label, and says them once. The manual page
+  follows the same rule: it labelled such an option by its choices and
+  dropped the name the usage writes. The Node help now spells the choices
+  of an option too, where it showed `--format VALUE`.
 - The help of a stream command no longer sends its reader to `--format`
   and `--json`, which a stream refuses. Under GLOBAL OPTIONS, C and Python
   name the global options a stream takes (`--non-interactive`, `--color`,
   `--progress`, `--verbose`, `--lang`) and the six it refuses (`--format`,
   `--json`, `--compact`, `--pretty`, `--pager`, `--field`); the Node
   runtime, which lists the global options under OPTIONS, leaves those six
-  out. A delegate keeps the general sentence. Two texts join the French
-  table.
+  out.
+- The help of a delegate no longer sends its reader to `--format` either.
+  A delegate reads no global option: every word after its pattern goes to
+  the other program, `--help` included. Its help says so under GLOBAL
+  OPTIONS, in the three runtimes, and the Node runtime lists none. Three
+  texts join the French table.
 
 ## 0.16.2 - 2026-12-27
 

@@ -103,6 +103,8 @@ _FRAMEWORK_TRANSLATIONS = {
             "Lancez '%s --help' pour --non-interactive, --color, --progress, --verbose et --lang. Un flux possède stdout : --format, --json, --compact, --pretty, --pager et --field sont refusées.",
         'One of: %s.':
             'Au choix : %s.',
+        "None is read: every word after '%s' goes to the other program, --help and --format included.":
+            "Aucune n'est lue : chaque mot après '%s' part à l'autre programme, --help et --format compris.",
         '%s - commands':
             '%s - commandes',
         '(unavailable in this build)':
@@ -802,7 +804,7 @@ def effect_sentence(command: dict, tr: Translator) -> str | None:
 
 def option_label(item: dict, tr: Translator) -> str:
     value = item.get("argument")
-    if value and value.get("choices"):
+    if value and value.get("choices") and value.get("name", "VALUE") == "VALUE":
         spelled = f"{item['long']} {'|'.join(value['choices'])}"
     elif value:
         spelled = f"{item['long']} {value.get('name', 'VALUE')}"
@@ -818,6 +820,10 @@ def dashed(template: str, name: str, tr: Translator) -> str:
 
 def option_text(item: dict, tr: Translator) -> str:
     text = tr(item.get("summary", ""))
+    # A named value is the label; its choices are said here, as the help says them.
+    value = item.get("argument")
+    if value and value.get("choices") and value.get("name", "VALUE") != "VALUE":
+        text += " " + tr.format("One of: %s.", ", ".join(value["choices"]))
     if "default" in item:
         text += " " + tr.format("Default: %s.", item["default"])
     if item.get("required"):

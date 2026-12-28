@@ -3813,11 +3813,40 @@ static void option_label(const maelys_cli_option_t *option, char *name, size_t n
         option->repeatable ? tr(style, "(repeatable)") : "");
 }
 
+/* "One of: a, b, c." for a value that is one of a few words, empty for any
+ * other. An operand's label is its name, the one the usage writes, and an
+ * option that names its value is labelled by that name: both say their
+ * choices in a sentence. An option that names none spells them in its
+ * label, and says them once. */
+static void choices_sentence(maelys_cli_value_kind_t kind, const char *const *choices,
+                             char *out, size_t size, const help_style_t *style) {
+    out[0] = '\0';
+    if (kind != MAELYS_CLI_VALUE_CHOICE || !choices) return;
+    char list[1024];
+    size_t used = 0u;
+    list[0] = '\0';
+    for (size_t i = 0u; choices[i]; ++i) {
+        int written = snprintf(list + used, sizeof(list) - used, "%s%s",
+            i ? ", " : "", choices[i]);
+        if (written < 0 || (size_t)written >= sizeof(list) - used) {
+            list[used] = '\0';
+            break;
+        }
+        used += (size_t)written;
+    }
+    if (*list) trf(out, size, style, "One of: %s.", list);
+}
+
 static void option_text(const maelys_cli_option_t *option, char *out, size_t size,
                         const help_style_t *style) {
-    char sentence[256];
+    char sentence[1100];
     size_t used = (size_t)snprintf(out, size, "%s", tr(style, option->summary));
     if (used >= size) return;
+    if (option->value_name) {
+        choices_sentence(option->kind, option->choices, sentence, sizeof(sentence), style);
+        if (*sentence) used += (size_t)snprintf(out + used, size - used, " %s", sentence);
+        if (used >= size) return;
+    }
     if (option->default_text) {
         trf(sentence, sizeof(sentence), style, "Default: %s.", option->default_text);
         used += (size_t)snprintf(out + used, size - used, " %s", sentence);
@@ -3896,28 +3925,6 @@ static const char *effect_sentence(const maelys_cli_command_t *command,
     return NULL;
 }
 
-/* "One of: a, b, c." for an operand that takes one of a few words, empty
- * for any other: an option spells its choices in its label, an operand's
- * label is its name, the one the usage writes. */
-static void operand_choices(const maelys_cli_operand_t *operand, char *out, size_t size,
-                            const help_style_t *style) {
-    out[0] = '\0';
-    if (operand->kind != MAELYS_CLI_VALUE_CHOICE || !operand->choices) return;
-    char list[1024];
-    size_t used = 0u;
-    list[0] = '\0';
-    for (size_t i = 0u; operand->choices[i]; ++i) {
-        int written = snprintf(list + used, sizeof(list) - used, "%s%s",
-            i ? ", " : "", operand->choices[i]);
-        if (written < 0 || (size_t)written >= sizeof(list) - used) {
-            list[used] = '\0';
-            break;
-        }
-        used += (size_t)written;
-    }
-    if (*list) trf(out, size, style, "One of: %s.", list);
-}
-
 static void command_help_text(
     FILE *stream, const maelys_cli_app_t *app,
     const maelys_cli_command_t *command, size_t width, const help_style_t *style) {
@@ -3978,7 +3985,7 @@ static void command_help_text(
         for (size_t i = 0u; i < command->operand_count; ++i) {
             const maelys_cli_operand_t *operand = &command->operands[i];
             char choices[1100];
-            operand_choices(operand, choices, sizeof(choices), style);
+            choices_sentence(operand->kind, operand->choices, choices, sizeof(choices), style);
             (void)snprintf(line, sizeof(line), "%s%s%s%s%s", tr(style, operand->summary),
                 *choices ? " " : "", choices,
                 operand->required ? "" : " ", operand->required ? "" : tr(style, "Optional."));
@@ -3994,9 +4001,15 @@ static void command_help_text(
     }
     /* A stream owns stdout: its help names the global options it takes and
      * the ones it refuses, the same six maelys_cli_rendering_refused() does,
-     * instead of sending the reader to --format. A delegate hands its line
-     * to another program and keeps the general sentence. */
-    if (command->output == MAELYS_CLI_OUTPUT_STREAM && !command->delegate)
+     * instead of sending the reader to --format. A delegate reads none: the
+     * parser hands every word after its pattern to the other program, --help
+     * included, and its help says so. */
+    if (command->delegate) {
+        char words[512];
+        (void)snprintf(words, sizeof(words), "%s %s", app->program, command->pattern);
+        trf(line, sizeof(line), style, "None is read: every word after '%s' "
+            "goes to the other program, --help and --format included.", words);
+    } else if (command->output == MAELYS_CLI_OUTPUT_STREAM)
         trf(line, sizeof(line), style, "Run '%s --help' for --non-interactive, "
             "--color, --progress, --verbose and --lang. A stream owns stdout: "
             "--format, --json, --compact, --pretty, --pager and --field are "
