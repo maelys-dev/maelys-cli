@@ -1,6 +1,6 @@
 {
   "name": "@maelys-dev/cli",
-  "version": "0.16.2",
+  "version": "0.16.3",
   "description": "Native TypeScript and JavaScript implementation of the Maelys agent-cli/v2 framework.",
   "type": "module",
   "engines": {
