@@ -172,6 +172,43 @@ test('global options before --help and --version, and the command read from the 
   for (const args of [['--v'], ['--non-interactive', '--v'], ['--lang', 'fr', '--']]) assert.ok(words(args).includes('--version'), args.join(' '));
   assert.ok(!words(['--lang', '--v']).includes('--version'));
 });
+test('help names the choices of an operand, and leaves out of a stream the options it refuses', () => {
+  const moduleUrl = new URL('../dist/index.js', import.meta.url).href;
+  const refused = [['--format', 'json'], ['--json'], ['--compact'], ['--pretty'], ['--pager', 'never'], ['--field', 'x']];
+  const run = (words, lang = 'C') => {
+    const source = `import * as cli from ${JSON.stringify(moduleUrl)};
+      const program = new cli.Program('prog', 'Prog', '1', [
+        cli.read('pick', 'pick', 'Choices.', () => ({ data: {} }), { operands: [
+          cli.operand('SHELL', 'Shell.', { type: 'choice', choices: ['bash', 'zsh'] }),
+          cli.operand('NOTE', 'Note.', { required: false })] }),
+        cli.stream('pipe', 'pipe', 'Pipe.', () => ({ exitCode: 0 })),
+        cli.read('plain', 'plain', 'Plain.', () => ({ data: {} })),
+      ], { translations: { fr: {} } });
+      process.exitCode = await program.main(${JSON.stringify(words)});`;
+    return spawnSync(process.execPath, ['--input-type=module', '-e', source], {
+      encoding: 'utf8', env: { ...process.env, MAELYS_CLI_FORMAT: '', MAELYS_CLI_LANG: '', LC_ALL: lang } });
+  };
+  let result = run(['help', 'pick']);
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(result.stdout, /\n  SHELL +Shell\. One of: bash, zsh\.\n/);
+  assert.match(result.stdout, /\n  NOTE +Note\.\n/);
+  assert.match(run(['help', 'pick'], 'fr_FR.UTF-8').stdout, /\n  SHELL +Shell\. Au choix : bash, zsh\.\n/);
+  // The help of a stream keeps the global options it takes and drops the six the parser refuses on it.
+  result = run(['help', 'pipe']);
+  assert.equal(result.status, 0, result.stderr);
+  for (const name of ['--non-interactive', '--color', '--progress', '--verbose', '--lang', '--help'])
+    assert(result.stdout.includes('\n  ' + name), name);
+  for (const [name] of refused) assert(!result.stdout.includes(name), name);
+  for (const words of refused) {
+    const line = run(['pipe', ...words]);
+    assert.equal(line.status, 1, words.join(' '));
+    assert(line.stderr.includes('refuses ' + words[0]), line.stderr);
+  }
+  // Any other command lists them all.
+  const plain = run(['help', 'plain']).stdout;
+  for (const [name] of refused) assert(plain.includes('\n  ' + name), name);
+});
+
 test('help keeps the separator and its operands, and puts [options] before it', () => {
   const moduleUrl = new URL('../dist/index.js', import.meta.url).href;
   const cases = [

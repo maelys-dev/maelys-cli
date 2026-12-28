@@ -1,5 +1,21 @@
 # Changelog
 
+## Unreleased
+
+- The help of a command names the words an operand takes: an operand
+  declared as a choice shows `One of: bash, zsh, fish.` after its summary,
+  in the three runtimes and in the manual page. An option already spelled
+  its choices in its label; an operand's label is its name, so the help said
+  nothing of them.
+- The help of a stream command no longer sends its reader to `--format`
+  and `--json`, which a stream refuses. Under GLOBAL OPTIONS, C and Python
+  name the global options a stream takes (`--non-interactive`, `--color`,
+  `--progress`, `--verbose`, `--lang`) and the six it refuses (`--format`,
+  `--json`, `--compact`, `--pretty`, `--pager`, `--field`); the Node
+  runtime, which lists the global options under OPTIONS, leaves those six
+  out. A delegate keeps the general sentence. Two texts join the French
+  table.
+
 ## 0.16.2 - 2026-12-27
 
 The pin of agent-cli-spec v2.24.0 and a fix of the Python help. No contract

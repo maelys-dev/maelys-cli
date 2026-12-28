@@ -99,6 +99,10 @@ _FRAMEWORK_TRANSLATIONS = {
             'Facultatif.',
         "Run '%s --help' for --format, --json, --compact, --non-interactive, --color and the others.":
             "Lancez '%s --help' pour --format, --json, --compact, --non-interactive, --color et les autres.",
+        "Run '%s --help' for --non-interactive, --color, --progress, --verbose and --lang. A stream owns stdout: --format, --json, --compact, --pretty, --pager and --field are refused.":
+            "Lancez '%s --help' pour --non-interactive, --color, --progress, --verbose et --lang. Un flux possède stdout : --format, --json, --compact, --pretty, --pager et --field sont refusées.",
+        'One of: %s.':
+            'Au choix : %s.',
         '%s - commands':
             '%s - commandes',
         '(unavailable in this build)':
@@ -859,8 +863,11 @@ def blocks(data: dict, date: str, tr: Translator) -> list[tuple]:
         if command.get("available") is False:
             out += [("para", tr.format("Not available in this build: %s", tr(command.get("unavailableReason", ""))))]
         for item in command["input"].get("operands", []):
-            out += [("entry", item["name"], tr(item.get("summary", "")) + ("" if item.get("required")
-                                                                           else " " + tr("Optional.")))]
+            # The words an operand takes, as the help names them: its label is its name.
+            choices = (" " + tr.format("One of: %s.", ", ".join(item["choices"]))
+                       if item.get("type") == "choice" and item.get("choices") else "")
+            out += [("entry", item["name"], tr(item.get("summary", "")) + choices
+                     + ("" if item.get("required") else " " + tr("Optional.")))]
         for item in command["input"].get("options", []):
             if not item.get("hidden"):
                 out += [("entry", option_label(item, tr), option_text(item, tr))]

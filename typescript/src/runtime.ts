@@ -4,7 +4,7 @@ import { builtins } from "./builtins.js";
 import { completionTemplates } from "./completion-templates.js";
 import { descriptor, type Command, type Option, type Result } from "./catalog.js";
 import { Failure, formatTemplate, parseValue, refusal, stringify, validateValue, type Json, type Schema } from "./values.js";
-import { parse, environmentFormat, leadingGlobals } from "./parser.js";
+import { parse, environmentFormat, leadingGlobals, renderingOptions } from "./parser.js";
 import { fileFailure } from "./files.js";
 import { pagerArguments } from "./terminal.js";
 import { frameworkTranslations } from "./translations.js";
@@ -197,8 +197,10 @@ export class Program {
     } else if (this.defaultCommand && !family) out.push("  " + this.program + " [options] [-- OPERANDS]", "  " + this.program + " " + this.commandById(this.defaultCommand).pattern.join(" ") + " [options] [-- OPERANDS]");
     else out.push("  " + this.program + " " + (family ?? "COMMAND") + " [options]");
     if (!target) out.push("", this.tr("COMMANDS"), ...commands.filter(c => !c.hidden).map(c => "  " + c.pattern.join(" ").padEnd(18) + this.tr(c.purpose) + (!c.available ? " (unavailable)" : "")));
-    if (target?.input.operands.length) out.push("", this.tr("OPERANDS"), ...target.input.operands.map(o => "  " + o.name.padEnd(18) + this.tr(o.summary)));
-    const opts = [...(target?.input.options ?? []), ...this.globalOptions].filter(o => !o.hidden);
+    if (target?.input.operands.length) out.push("", this.tr("OPERANDS"), ...target.input.operands.map(o => "  " + o.name.padEnd(18) + this.tr(o.summary) + (o.type === "choice" && o.choices?.length ? " " + this.tr("One of: %s.").replace("%s", o.choices.join(", ")) : "")));
+    // A stream owns stdout: its help leaves out the six global options the parser refuses on it.
+    const stream = target?.outputMode === "protocol-stream" && !target.external;
+    const opts = [...(target?.input.options ?? []), ...this.globalOptions.filter(o => !stream || !renderingOptions.includes(o.long))].filter(o => !o.hidden);
     if (opts.length) out.push("", this.tr("OPTIONS"), ...opts.map(o => "  " + (o.long + (o.argument ? " " + o.argument.name : "")).padEnd(24) + this.tr(o.summary)));
     if (target?.examples?.length) out.push("", this.tr("EXAMPLES"), ...target.examples.flatMap(e => ["  " + this.program + " " + e.words.join(" "), "    " + this.tr(e.summary)]));
     return out.join("\n") + "\n";

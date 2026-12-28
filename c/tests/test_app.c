@@ -1991,6 +1991,69 @@ static void locale_is(const char *lc_all, const char *lc_messages, const char *l
     if (lang) (void)setenv("LANG", lang, 1); else (void)unsetenv("LANG");
 }
 
+/* What the help of a command says of values and of global options. An
+ * operand that takes one of a few words names them: its label is its name,
+ * so the words go in its text. A stream owns stdout: its help names the
+ * global options it takes and the six the parser refuses on it, where any
+ * other command, a delegate included, is sent to --format and the others. */
+static const maelys_cli_operand_t help_pick_operands[] = {
+    {MAELYS_CLI_OPERAND_CHOICE("SHELL", "Shell.", shells)},
+    {MAELYS_CLI_OPERAND_OPTIONAL("NOTE", "Note.")},
+};
+static const maelys_cli_command_t help_commands[] = {
+    {MAELYS_CLI_READ("pick", "pick", "Choices.", command_make),
+     MAELYS_CLI_OPERANDS(help_pick_operands)},
+    {MAELYS_CLI_STREAM("pipe", "pipe", "Pipe.", command_exec)},
+    {MAELYS_CLI_EXTERNAL("hand", "hand", "Hand over.", "prog-hand")},
+};
+static const maelys_cli_app_t help_app = {
+    .program = "prog", .product = "Test Product", .version = "9.9.9",
+    .commands = help_commands, .command_count = MAELYS_CLI_COUNT(help_commands),
+    .languages = language_tables, .language_count = 1u,
+};
+
+static int test_help_values_and_streams(void) {
+    static const char *const refused[] = {
+        "--format", "--json", "--compact", "--pretty", "--pager", "--field"};
+    run_result_t result;
+    locale_is(NULL, NULL, "C");
+    result = RUN_IN(&help_app, "help", "pick");
+    CHECK(result.code == 0 &&
+        strstr(result.out, "  SHELL  Shell. One of: bash, zsh.\n") &&
+        strstr(result.out, "  NOTE   Note. Optional.\n") &&
+        strstr(result.out, "for --format, --json, --compact, --non-interactive"));
+    release(&result);
+    result = RUN_IN(&help_app, "help", "pipe");
+    CHECK(result.code == 0 &&
+        strstr(result.out, "GLOBAL OPTIONS\n  Run 'prog --help' for --non-interactive, --color, "
+            "--progress, --verbose and\n  --lang. A stream owns stdout: --format, --json, "
+            "--compact, --pretty, --pager\n  and --field are refused.\n"));
+    release(&result);
+    /* The six the help names are the six the parser refuses, each alone. */
+    for (size_t i = 0u; i < sizeof(refused) / sizeof(refused[0]); ++i) {
+        const char *value = !strcmp(refused[i], "--format") ? "json" :
+            !strcmp(refused[i], "--pager") ? "never" : !strcmp(refused[i], "--field") ? "x" : NULL;
+        char *argv[] = {(char *)"pipe", (char *)refused[i], (char *)value, NULL};
+        result = run_app(&help_app, value ? 3 : 2, argv);
+        CHECK(result.code == 1 && strstr(result.err, "is a stream command"));
+        release(&result);
+    }
+    result = RUN_IN(&help_app, "help", "hand");
+    CHECK(result.code == 0 && !strstr(result.out, "A stream owns stdout") &&
+        strstr(result.out, "for --format, --json, --compact, --non-interactive"));
+    release(&result);
+    locale_is(NULL, NULL, "fr_FR.UTF-8");
+    result = RUN_IN(&help_app, "help", "pick");
+    CHECK(result.code == 0 && strstr(result.out, "  SHELL  Shell. Au choix : bash, zsh.\n"));
+    release(&result);
+    result = RUN_IN(&help_app, "help", "pipe");
+    CHECK(result.code == 0 && strstr(result.out, "Un flux poss") &&
+        strstr(result.out, "--pager") && strstr(result.out, "--field sont refus"));
+    release(&result);
+    locale_is(NULL, NULL, "C");
+    return 1;
+}
+
 static int test_languages(void) {
     run_result_t result;
     /* LANG in French: the help, its headings, the framework's sentences and
@@ -2299,6 +2362,7 @@ int main(void) {
     RUN(test_option_limit);
     RUN(test_invalid_catalog);
     RUN(test_languages);
+    RUN(test_help_values_and_streams);
     RUN(test_invalid_languages);
     RUN(test_canonical_language);
     return failures ? 1 : 0;
