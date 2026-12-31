@@ -1,11 +1,9 @@
 # The user guide of a program
 
-Status: **version 1, declared, carried and rendered by the help.** The
-three runtimes accept the declaration below, refuse a guide that breaks a
-rule, write it in `describe` and show it in the help of the program and of
-a command, with the same text. The manual page and the MDX page do not read
-it yet: "Where each part is shown" says what they will write, and the
-decisions still open are listed at the end.
+Status: **version 1, implemented.** The three runtimes accept the
+declaration below, refuse a guide that breaks a rule, write it in
+`describe` and show it in the help; `maelys-cli-man` renders it in the
+manual page and in MDX. The decisions still open are listed at the end.
 
 ## Purpose
 
@@ -217,7 +215,10 @@ them, so that nothing existing changes.
 The terminal shows no mark and adds no decoration it cannot remove:
 `data.text` of `help --format json` is the same text without color. The
 words of a literal stay on one line, since a reader copies it: a line
-breaks before it or after it, never inside.
+breaks before it or after it, never inside. The manual page cannot promise
+that: the reader's pager fills the lines, and the one way roff has to hold
+words together is a no-break space, which a reader would then copy into a
+shell. A literal of the page is written with plain spaces.
 
 ## Transport
 
@@ -424,16 +425,18 @@ GLOBAL OPTIONS
 NAME and SYNOPSIS are unchanged. With a guide:
 
 1. DESCRIPTION holds the paragraphs of `description`, once, and nothing
-   else. The framework's sentences that open it today (the default command,
-   the contract, `describe`) keep their wording and move: the rules of the
-   line to SYNTAX, what concerns agents to NOTES.
-2. GETTING STARTED holds the steps.
-3. The product's sections follow, in the product's order.
+   else. The framework's sentences that opened it (the contract, the
+   default command) keep their wording and move: the rule of the line to
+   SYNTAX, the sentence of the contract to the head of NOTES.
+2. GETTING STARTED holds the steps, numbered.
+3. The product's sections follow, in the product's order, their titles in
+   capitals as every heading of a manual page is.
 4. SYNTAX, COMMANDS, GLOBAL OPTIONS, EXAMPLES, EXIT STATUS, ENVIRONMENT,
    NOTES and SEE ALSO close the page, in that order. Under COMMANDS a
    command shows its `usage` and its options by group. EXAMPLES stays what
    it is: every example of the program, as a reader of manual pages expects
-   to find them. No section is ever empty.
+   to find them. No section is ever empty: SYNTAX is written when the
+   program has a default command.
 
 Literals are bold, parameters italic, definitions and shortcuts are tagged
 paragraphs, a line to copy is never filled or hyphenated, and a text that
@@ -468,11 +471,14 @@ PLANS AND APPLICATIONS
 ### MDX
 
 The same blocks, in the same order, through the function that builds the
-manual page. A section of the guide is a heading whose anchor is its `id`,
-so a link survives a translation of the title. Text is escaped: `<`, `{`,
-a backtick, `|`, `[` and a line starting with `import` or `export` are
-text, never a component or a statement. `--body-only` writes no level-1
-heading, no frontmatter and no import.
+manual page. A section of the guide is a heading under an anchor of its
+own, `<a id="ID"></a>`, made of its `id`: a link survives a translation of
+the title, and no component of a site is needed to resolve it. A command a
+guide points to gets the anchor `command.ID`, which no section can be
+named. Text is escaped: `<`, `{`, a backtick, `|`, `[` are text, and a
+paragraph that starts with `import` or `export` is not a statement of the
+module. A literal is a fence longer than any it holds. `--body-only` writes
+no level-1 heading, no frontmatter and no import.
 
 Expected for `--format mdx --body-only`:
 
@@ -487,9 +493,11 @@ Expected for `--format mdx --body-only`:
 
    It prints `Hello, Ada!`.
 
-## Plans and applications {#plans}
+<a id="plans"></a>
 
-**plan**: what a command would change, shown before anything changes.
+## Plans and applications
+
+**plan**: What a command would change, shown before anything changes.
 
 ```sh
 maelys-hello note write /tmp/note.txt --content hello
@@ -499,7 +507,7 @@ maelys-hello note write /tmp/note.txt --content hello
 Plan only; add --apply to write the note.
 ```
 
-See [`maelys-hello note write`](#command-note-write).
+See [`maelys-hello note write`](#command.note.write) under COMMANDS.
 ````
 
 ## Where it is proven
@@ -513,6 +521,11 @@ runtimes already meet:
   languages, with a French table. `make typescript-parity-check` compares
   what `describe` says of it in C, Python and Node, and the conformance kit
   and the schema of `describe` run on the three results.
+- `make man-check` holds the manual page and the MDX page of that fixture
+  to the order of their sections, to what each block writes, to the
+  escaping of roff and of MDX, to the refusals and to the page of a catalog
+  without a guide; `make typescript-parity-check` compares the pages of the
+  three runtimes, in English and in French.
 - Each runtime tests the same accepted guide and the same refusals, with
   the same sentences: `c/tests/test_app.c`, `python/tests/test_maelys_cli.py`
   and `typescript/tests/guide.test.mjs`.
@@ -544,6 +557,10 @@ of them.
 1. **The help of a program with a guide.** GETTING STARTED is written
    before USAGE, as above, which moves the list of commands down the
    screen. It is implemented so and can be moved after COMMANDS.
-2. **Proof of the MDX.** Compiling the page needs an MDX compiler, which
-   the repository does not have: a pinned development dependency of the
-   Node package, or that proof made where the site is built.
+2. **Proof of the MDX.** `make man-check` holds the MDX page to what it
+   can read in it: the lines expected, the anchors, the escaping of every
+   character MDX gives a meaning to, the length of the fences, no statement
+   outside a fence. It does not compile the page: that needs an MDX
+   compiler, which the repository does not have. A pinned development
+   dependency of the Node package, or that proof made where the site is
+   built.

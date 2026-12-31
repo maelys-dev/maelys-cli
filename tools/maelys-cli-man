@@ -48,6 +48,18 @@ PROGRAM picks one program; a site renders the page of the tag it documents
 without building it. That contract leaves the version out, so --version
 gives it.
 
+A program that declares a user guide (`x-maelys-guide`, docs/user-guide.md)
+gets a page that opens on what it says of itself: DESCRIPTION is the
+guide's, GETTING STARTED its steps, then its own sections under its own
+titles, then SYNTAX and the reference. Its prose marks a literal, a
+parameter and a term, which roff writes bold and italic and MDX as code,
+emphasis and strong text; a section is reached in MDX by an anchor made of
+its id, whatever the language. The guide is checked as the catalog
+validation checks it, since a file may hold any catalog: one that breaks a
+rule gives no page, not a byte, and stderr names the member. A guide of a
+version this tool does not know is not read at all: the page is the one of
+a catalog without a guide, and stderr says so.
+
 Validate the roff with `mandoc -T lint` or `groff -ww -man -z`.
 """
 
@@ -105,6 +117,12 @@ _FRAMEWORK_TRANSLATIONS = {
             'Au choix : %s.',
         'GETTING STARTED':
             'PREMIERS PAS',
+        'SYNTAX':
+            'SYNTAXE',
+        'See %s.':
+            'Voir %s.',
+        'See %s under COMMANDS.':
+            'Voir %s dans COMMANDES.',
         'Other options':
             'Autres options',
         "None is read: every word after '%s' goes to the other program, --help and --format included.":
@@ -833,10 +851,268 @@ def option_text(item: dict, tr: Translator) -> str:
     return text
 
 
-def blocks(data: dict, date: str, tr: Translator) -> list[tuple]:
+# ---- the user guide (docs/user-guide.md) ------------------------------------------------
+# x-maelys-guide, version 1: how the program is used, declared once by the product. This tool reads it
+# from a catalog that may come from a file, so it applies the rules of the catalog validation itself
+# (c/src/app.c: validate_guide; python/maelys_cli.py: _checked_guide), in its words.
+_GUIDE_NAME = re.compile(r"[a-z][a-z0-9-]*\Z")
+_GUIDE_LANGUAGE = re.compile(r"[a-z][a-z0-9+-]*\Z")
+_GUIDE_BLOCKS = {"paragraph": (("text",), ()), "definition": (("term", "text"), ()),
+                 "keys": (("keys", "text"), ()), "example": (("example",), ("result",)),
+                 "literal": ((), ("role", "text", "language", "title")), "see": ((), ("section", "command"))}
+_CONTROL = re.compile(r"[\x00-\x1f\x7f]")
+
+
+def guide_spans(text: str) -> tuple[str | None, list[tuple[str, str]]]:
+    """A prose text of a guide as spans, each (kind, text) with kind text, literal, parameter or term: a
+    `literal`, a <PARAMETER>, a *term*, a backslash keeping the next character as it is. Returns what is
+    wrong with its marks, or None. Inside a literal everything is literal; a parameter and a term hold no
+    other mark."""
+    spans: list[tuple[str, str]] = []
+    plain, at = "", 0
+    while at < len(text):
+        character = text[at]
+        if character == "\\":
+            if at + 1 == len(text):
+                return "ends with a backslash that keeps no character", []
+            plain += text[at + 1]
+            at += 2
+            continue
+        if character not in "`<*":
+            plain += character
+            at += 1
+            continue
+        close, end, inner = (">" if character == "<" else character), at + 1, ""
+        while end < len(text) and text[end] != close:
+            if text[end] == "\\":
+                if end + 1 == len(text):
+                    return "ends with a backslash that keeps no character", []
+                end += 1
+            elif character != "`" and text[end] in "`<*":
+                return "holds a mark inside a mark", []
+            inner += text[end]
+            end += 1
+        if end >= len(text):
+            return {"`": "opens a literal with a backtick that does not close",
+                    "<": "opens a parameter with '<' that does not close",
+                    "*": "opens a term with '*' that does not close"}[character], []
+        if not inner:
+            return "holds an empty mark", []
+        if plain:
+            spans.append(("text", plain))
+            plain = ""
+        spans.append(({"`": "literal", "<": "parameter", "*": "term"}[character], inner))
+        at = end + 1
+    return None, spans + ([("text", plain)] if plain else [])
+
+
+def _carried(spans: list) -> list:
+    """The literals and the parameters of a text, sorted: what its translation carries too."""
+    return sorted((kind, text) for kind, text in spans if kind in ("literal", "parameter"))
+
+
+def checked_guide(data: dict) -> dict | None:
+    """The guide of a catalog, or None when it declares none. A version this tool does not know is not
+    read at all: the page is then the one of before, and one line on stderr says so. A version 1 that
+    breaks a rule raises ValueError naming the member, and nothing is written."""
+    guide = data.get("x-maelys-guide")
+    if guide is None:
+        return None
+    if not isinstance(guide, dict) or guide.get("version") != 1:
+        version = guide.get("version") if isinstance(guide, dict) else None
+        sys.stderr.write(f"maelys-cli-man: x-maelys-guide is of version {version!r}, which this generator does "
+                         "not read: the page is written without the guide\n")
+        return None
+    commands = {command["id"]: command for command in data["commands"]}
+    declared = data.get("x-maelys-translations")
+    tables = declared.get("languages", {}) if isinstance(declared, dict) and declared.get("version") == 1 else {}
+
+    def fail(text: str) -> None:
+        raise ValueError(text)
+
+    def plain(where: str, text: object) -> None:
+        if not isinstance(text, str) or not text or _CONTROL.search(text):
+            fail(f"Catalog guide {where} is empty or holds a control character.")
+
+    def prose(where: str, text: object) -> None:
+        plain(where, text)
+        wrong, spans = guide_spans(text)
+        if wrong:
+            fail(f"Catalog guide {where} {wrong}.")
+        for tag, table in tables.items():
+            if text in table:
+                wrong, translated = guide_spans(table[text])
+                if wrong:
+                    fail(f"Catalog language '{tag}' translates the guide text {where} into one that {wrong}.")
+                if _carried(translated) != _carried(spans):
+                    fail(f"Catalog language '{tag}' translates the guide text {where} without the literals and "
+                         "the parameters of its source, each as many times.")
+
+    def literal(where: str, value: dict) -> None:
+        role, text = value.get("role"), value.get("text")
+        if role not in ("file", "input", "output"):
+            fail(f"Catalog guide {where} has no role: a literal is a file, an input or an output.")
+        if not isinstance(text, str) or not text or any(_CONTROL.search(line) for line in text.split("\n")):
+            fail(f"Catalog guide {where} has a text that is empty or holds a control character.")
+        if role == "file" and not (isinstance(value.get("title"), str) and value["title"]
+                                   and not _CONTROL.search(value["title"])):
+            fail(f"Catalog guide {where} is a file without the path that is its title.")
+        if role != "file" and "title" in value:
+            fail(f"Catalog guide {where} has a title, which a file alone takes.")
+        if "language" in value and not (isinstance(value["language"], str) and _GUIDE_LANGUAGE.match(value["language"])):
+            fail(f"Catalog guide {where} has a language that is not [a-z][a-z0-9+-]*.")
+
+    def reference(where: str, value: object) -> None:
+        identifier, _, key = value.partition("#") if isinstance(value, str) else ("", "", "")
+        command = commands.get(identifier)
+        if not identifier or not key:
+            wrong = "is not COMMAND_ID#KEY"
+        elif command is None:
+            wrong = "names a command the catalog does not declare"
+        elif command.get("hidden"):
+            wrong = "names a hidden command"
+        elif not any(item.get("x-maelys-key") == key for item in command.get("examples", [])):
+            wrong = "names a key its command gives to no example"
+        else:
+            return
+        fail(f"Catalog guide {where} '{value if isinstance(value, str) else ''}' {wrong}.")
+
+    members = ("version", "description", "start", "sections", "commands")
+    if any(key not in members for key in guide) or any(not isinstance(guide[key], list) for key in members[1:]
+                                                       if key in guide):
+        fail("Catalog guide start, sections or commands counts entries it does not declare.")
+    description, start = guide.get("description", []), guide.get("start", [])
+    sections, notes = guide.get("sections", []), guide.get("commands", [])
+    for index, text in enumerate(description):
+        prose(f"description[{index}]", text)
+    if not description and not start and not sections and not notes:
+        fail("Catalog guide is empty: declare a description, a start, a section or a command.")
+    for index, step in enumerate(start):
+        where = f"start[{index}]"
+        if not isinstance(step, dict) or any(key not in ("text", "example", "literal", "result") for key in step):
+            fail(f"Catalog guide {where} has a member a step does not take.")
+        prose(f"{where}.text", step.get("text"))
+        if "example" in step and "literal" in step:
+            fail(f"Catalog guide {where} shows an example and a literal, where a step shows one.")
+        if "example" in step:
+            reference(f"{where}.example", step["example"])
+        if "literal" in step:
+            if not isinstance(step["literal"], dict) or any(key not in ("role", "text", "language", "title")
+                                                            for key in step["literal"]):
+                fail(f"Catalog guide {where}.literal has no role: a literal is a file, an input or an output.")
+            literal(f"{where}.literal", step["literal"])
+        if "result" in step:
+            prose(f"{where}.result", step["result"])
+    identifiers: list[str] = []
+    for index, section in enumerate(sections):
+        if not isinstance(section, dict) or any(key not in ("id", "title", "blocks") for key in section) \
+                or not isinstance(section.get("id"), str) or not _GUIDE_NAME.match(section["id"]):
+            fail(f"Catalog guide sections[{index}] has an id that is not [a-z][a-z0-9-]*.")
+        where = f"sections[{section['id']}]"
+        if section["id"] in identifiers:
+            fail(f"Catalog guide {where} is declared twice.")
+        identifiers.append(section["id"])
+        plain(f"{where}.title", section.get("title"))
+        if not isinstance(section.get("blocks"), list) or not section["blocks"]:
+            fail(f"Catalog guide {where} has no block.")
+    for section in sections:
+        for index, block in enumerate(section["blocks"]):
+            where = f"sections[{section['id']}].blocks[{index}]"
+            kind = block.get("kind") if isinstance(block, dict) else None
+            if kind not in _GUIDE_BLOCKS:
+                fail(f"Catalog guide {where} has no kind.")
+            required, optional = _GUIDE_BLOCKS[kind]
+            given = [key for key in block if key != "kind"]
+            if kind == "literal":
+                if any(key not in optional for key in given):
+                    fail(f"Catalog guide {where} has a member its kind does not take.")
+                if not given:
+                    fail(f"Catalog guide {where} lacks a member its kind requires.")
+                literal(where, block)
+                continue
+            if any(key not in block for key in required):
+                fail(f"Catalog guide {where} lacks a member its kind requires.")
+            if any(key not in required + optional for key in given):
+                fail(f"Catalog guide {where} has a member its kind does not take.")
+            if "text" in block:
+                prose(f"{where}.text", block["text"])
+            for member in ("term", "keys"):
+                if member in block:
+                    plain(f"{where}.{member}", block[member])
+            if "example" in block:
+                reference(f"{where}.example", block["example"])
+            if "result" in block:
+                prose(f"{where}.result", block["result"])
+            if kind == "see":
+                if ("section" in block) == ("command" in block):
+                    fail(f"Catalog guide {where} points to a section or to a command, one of the two.")
+                if "section" in block and block["section"] not in identifiers:
+                    fail(f"Catalog guide {where} points to the section '{block['section']}', which the guide does "
+                         "not declare.")
+                if "command" in block:
+                    command = commands.get(block["command"])
+                    if command is None or command.get("hidden"):
+                        fail(f"Catalog guide {where} points to the command '{block['command']}', which "
+                             + ("is hidden." if command is not None else "the catalog does not declare."))
+    named: list[str] = []
+    for index, entry in enumerate(notes):
+        identifier = entry.get("command") if isinstance(entry, dict) else None
+        command = commands.get(identifier) if isinstance(identifier, str) else None
+        if command is None or command.get("hidden"):
+            fail(f"Catalog guide commands[{index}] names the command "
+                 f"'{identifier if isinstance(identifier, str) else ''}', which "
+                 + ("is hidden." if command is not None else "the catalog does not declare."))
+        where = f"commands[{identifier}]"
+        if identifier in named:
+            fail(f"Catalog guide {where} is declared twice.")
+        named.append(identifier)
+        if any(key not in ("command", "usage", "groups") for key in entry) \
+                or not isinstance(entry.get("usage", []), list) or not isinstance(entry.get("groups", []), list):
+            fail(f"Catalog guide {where} counts groups it does not declare.")
+        if not entry.get("usage") and not entry.get("groups"):
+            fail(f"Catalog guide {where} says nothing: declare its usage or its groups.")
+        for position, text in enumerate(entry.get("usage", [])):
+            prose(f"{where}.usage[{position}]", text)
+        held: list[str] = []
+        options = {item["long"]: item for item in command["input"].get("options", [])}
+        for position, group in enumerate(entry.get("groups", [])):
+            member = f"{where}.groups[{position}]"
+            if not isinstance(group, dict) or any(key not in ("title", "options") for key in group):
+                fail(f"Catalog guide {member} names no option.")
+            plain(f"{member}.title", group.get("title"))
+            if not isinstance(group.get("options"), list) or not group["options"]:
+                fail(f"Catalog guide {member} names no option.")
+            for name in group["options"]:
+                option = options.get(name) if isinstance(name, str) else None
+                if option is None or option.get("hidden"):
+                    fail(f"Catalog guide {member} names the option {name}, which "
+                         + ("is hidden." if option is not None else "the command does not declare."))
+                if name in held:
+                    fail(f"Catalog guide {member} names the option {name}, which a group already holds.")
+                held.append(name)
+    return guide
+
+
+def rich(text: str, tr: Translator) -> list[tuple]:
+    """A prose text of the guide in the language of the page, as spans a format renders."""
+    return guide_spans(tr(text))[1]
+
+
+def literal_blocks(value: dict) -> list[tuple]:
+    """A literal as blocks: the path of a file, then its lines as written."""
+    lines = value["text"].split("\n")
+    lines = lines[:-1] if lines[-1] == "" else lines
+    return ([("path", value["title"])] if value["role"] == "file" else []) + \
+        [("code", lines, value.get("language") or ("text" if value["role"] == "output" else ""))]
+
+
+def blocks(data: dict, date: str, tr: Translator, guide: dict | None = None) -> list[tuple]:
     """The page as a list of blocks, the same for every format: what the page says, in its order. A
     block is (kind, ...): title, section (key, heading), subsection, name (program, summary), synopsis
-    (program, words), para, usage (program, usage), entry (label, text) and example (line)."""
+    (program, words), para, usage (program, usage), entry (label, text) and example (line). A user guide
+    adds chapter (id, title), rich (spans), step (number, spans), path, code (lines, language), definition
+    (term, spans), keys (keys, spans), group (title) and anchor (id); a block that belongs to a step, or to
+    the entry before it, says so with the `inner` it is given last."""
     program = data["program"]
     # The product's commands first, then the ones every program has (section 6 of the contract), as the
     # help lists them.
@@ -852,20 +1128,85 @@ def blocks(data: dict, date: str, tr: Translator) -> list[tuple]:
     default = by_id.get(data.get("defaultCommand", ""))
     if default is not None:
         out += [("synopsis", program, "[options] [-- OPERANDS]")]
-    out += [("section", "description", tr("DESCRIPTION")),
-            ("para", tr.format("%s %s, a program of the agent-cli/v2 contract: '%s help' shows the help, "
-                               "'%s describe --format json' the catalog this page is rendered from.",
-                               data["product"], data["version"], program, program))]
+    contract = tr.format("%s %s, a program of the agent-cli/v2 contract: '%s help' shows the help, "
+                         "'%s describe --format json' the catalog this page is rendered from.",
+                         data["product"], data["version"], program, program)
+    line = None
     if default is not None:
         pattern = " ".join(default["pattern"])
-        out += [("para", tr.format("%s [options] runs '%s', as %s %s [options] does: the options in front are "
-                                   "its, unless --help or --version comes first or after global options only, "
-                                   "and its operands come after --.", program, pattern, program, pattern))]
+        line = tr.format("%s [options] runs '%s', as %s %s [options] does: the options in front are "
+                         "its, unless --help or --version comes first or after global options only, "
+                         "and its operands come after --.", program, pattern, program, pattern)
+    notes = {entry["command"]: entry for entry in (guide or {}).get("commands", [])}
+    pointed = {block["command"] for section in (guide or {}).get("sections", []) for block in section["blocks"]
+               if block["kind"] == "see" and "command" in block}
+
+    def example_line(reference: str) -> list[tuple]:
+        identifier, _, key = reference.partition("#")
+        command = by_id[identifier]
+        words = next(item["words"] for item in command["examples"] if item.get("x-maelys-key") == key)
+        reason = [("para", tr.format("Not available in this build: %s", tr(command.get("unavailableReason", ""))))] \
+            if command.get("available") is False else []
+        return [("example", f"{program} {' '.join(shell_word(word) for word in words)}"), *reason]
+
+    def pointer(block: dict) -> tuple:
+        """`See TITLE.` for a section, `See PROGRAM PATTERN under COMMANDS.` for a command, as spans."""
+        if "section" in block:
+            title = next(section["title"] for section in guide["sections"] if section["id"] == block["section"])
+            template, link = tr("See %s."), ("link", tr(title), block["section"], False)
+        else:
+            command = by_id[block["command"]]
+            template = tr("See %s under COMMANDS.")
+            link = ("link", f"{program} {' '.join(command['pattern'])}", "command." + command["id"], True)
+        before, _, after = template.partition("%s")
+        return ("rich", [("text", before), link, ("text", after)])
+
+    if guide is None:
+        out += [("section", "description", tr("DESCRIPTION")), ("para", contract)]
+        if line is not None:
+            out += [("para", line)]
+    else:
+        # The product says what it is for; what the framework said there is said where it belongs: the
+        # rule of the line under SYNTAX, the contract under NOTES.
+        if guide.get("description"):
+            out += [("section", "description", tr("DESCRIPTION"))]
+            out += [("rich", rich(text, tr)) for text in guide["description"]]
+        if guide.get("start"):
+            out += [("section", "getting-started", tr("GETTING STARTED"))]
+            for number, step in enumerate(guide["start"], 1):
+                out += [("step", number, rich(step["text"], tr))]
+                inner = example_line(step["example"]) if "example" in step else \
+                    literal_blocks(step["literal"]) if "literal" in step else []
+                inner += [("rich", rich(step["result"], tr))] if "result" in step else []
+                out += [(*block, "inner") for block in inner]
+        for section in guide.get("sections", []):
+            out += [("chapter", section["id"], tr(section["title"]))]
+            for block in section["blocks"]:
+                kind = block["kind"]
+                if kind == "paragraph":
+                    out += [("rich", rich(block["text"], tr))]
+                elif kind == "definition":
+                    out += [("definition", tr(block["term"]), rich(block["text"], tr))]
+                elif kind == "keys":
+                    out += [("keys", block["keys"], rich(block["text"], tr))]
+                elif kind == "example":
+                    out += example_line(block["example"])
+                    out += [("rich", rich(block["result"], tr))] if "result" in block else []
+                elif kind == "literal":
+                    out += literal_blocks(block)
+                else:
+                    out += [pointer(block)]
+        if line is not None:
+            out += [("section", "syntax", tr("SYNTAX")), ("para", line)]
     out += [("section", "commands", tr("COMMANDS"))]
     for command in shown:
+        if command["id"] in pointed:
+            out += [("anchor", "command." + command["id"])]
         out += [("subsection", " ".join(command["pattern"])), ("usage", program, command["usage"])]
         sentence = effect_sentence(command, tr)
         out += [("para", tr(command["purpose"]) + (f" {sentence}" if sentence else ""))]
+        # What the guide says of how the command is used, right under what it is for.
+        out += [("rich", rich(text, tr)) for text in notes.get(command["id"], {}).get("usage", [])]
         if command.get("available") is False:
             out += [("para", tr.format("Not available in this build: %s", tr(command.get("unavailableReason", ""))))]
         for item in command["input"].get("operands", []):
@@ -874,9 +1215,22 @@ def blocks(data: dict, date: str, tr: Translator) -> list[tuple]:
                        if item.get("type") == "choice" and item.get("choices") else "")
             out += [("entry", item["name"], tr(item.get("summary", "")) + choices
                      + ("" if item.get("required") else " " + tr("Optional.")))]
-        for item in command["input"].get("options", []):
-            if not item.get("hidden"):
-                out += [("entry", option_label(item, tr), option_text(item, tr))]
+        options = [item for item in command["input"].get("options", []) if not item.get("hidden")]
+        groups = notes.get(command["id"], {}).get("groups", [])
+        if groups:
+            # By the groups the guide gives them, each under its title and in the order the group names
+            # them, then those in no group, in the order the command declares them: as the help does.
+            held = {name for group in groups for name in group["options"]}
+            by_name = {item["long"]: item for item in options}
+            for group in groups:
+                out += [("group", tr(group["title"]))]
+                out += [("entry", option_label(by_name[name], tr), option_text(by_name[name], tr))
+                        for name in group["options"]]
+            others = [item for item in options if item["long"] not in held]
+            out += [("group", tr("Other options"))] if others else []
+            options = others
+        for item in options:
+            out += [("entry", option_label(item, tr), option_text(item, tr))]
     out += [("section", "global-options", tr("GLOBAL OPTIONS"))]
     for item in data.get("globalOptions", []):
         if not item.get("hidden"):
@@ -899,12 +1253,32 @@ def blocks(data: dict, date: str, tr: Translator) -> list[tuple]:
     for name, text in ENVIRONMENT:
         out += [("entry", name, tr(text))]
     guidance = data.get("x-maelys-guidance")
-    if guidance:
+    if guidance or guide is not None:
         out += [("section", "notes", tr("NOTES"))]
-        out += [("para", paragraph) for paragraph in paragraphs(tr(guidance))]
+        out += [("para", contract)] if guide is not None else []
+        out += [("para", paragraph) for paragraph in paragraphs(tr(guidance))] if guidance else []
     out += [("section", "see-also", tr("SEE ALSO")),
             ("para", f"{program} help, {program} help COMMAND, {program} describe --format json")]
     return out
+
+
+def roff_spans(spans: list[tuple]) -> list[str]:
+    """Spans as roff source lines: a literal bold, a parameter and a term italic, the label of a pointer
+    bold when it is a command to type and in capitals when it is a section, as its heading is. man(7) has
+    two faces besides roman. The spaces of a literal are plain spaces: an unpaddable one would keep its
+    words on a line, but a reader of the page in UTF-8 would copy a no-break space into a shell."""
+    out = ""
+    for span in spans:
+        kind, text = span[0], span[1]
+        if kind == "text":
+            out += escape(text) if not out else escape("x" + text)[1:]
+        elif kind == "literal" or (kind == "link" and span[3]):
+            out += "\\fB" + escape("x" + text)[1:] + "\\fR"
+        elif kind == "link":
+            out += escape("x" + text.upper())[1:]
+        else:
+            out += "\\fI" + escape("x" + text)[1:] + "\\fR"
+    return wrap(out)
 
 
 def roff(page: list[tuple]) -> str:
@@ -914,6 +1288,35 @@ def roff(page: list[tuple]) -> str:
     previous = None
     for block in page:
         kind = block[0]
+        inner = len(block) > 1 and block[-1] == "inner"   # part of the step before it
+        if inner:
+            block = block[:-1]
+        if kind == "chapter":
+            lines.append(f".SH {escape(block[2].upper())}")
+        elif kind == "anchor":
+            continue
+        elif kind == "step":
+            lines += [f'.IP "{block[1]}." 4', *roff_spans(block[2])]
+        elif kind == "rich":
+            lines += ([".IP" if inner else ".PP"] if previous not in ("section", "chapter", "subsection") or inner
+                      else []) + roff_spans(block[1])
+        elif kind == "path":
+            lines += [".IP" if inner else ".PP", f"\\fB{escape('x' + block[1])[1:]}\\fR"]
+        elif kind == "code":
+            # Under its path when it is the content of a file, after a blank line otherwise.
+            lines += ([] if previous == "path" else [".sp"] if inner else [".PP"]) + \
+                [".RS 8" if inner else ".RS 4", ".nf", *[escape(line) for line in block[1]], ".fi", ".RE"]
+        elif kind == "definition" or kind == "keys":
+            lines += [".TP", f".B {escape(block[1])}", *roff_spans(block[2])]
+        elif kind == "group":
+            lines += [".PP", f".B {escape(block[1])}"]
+        elif kind == "example" and inner:
+            lines += [".sp", ".RS 8", ".nf", escape(block[1]), ".fi", ".RE"]
+        elif kind == "para" and inner:
+            lines += [".IP", *prose(block[1])]
+        if kind in ("chapter", "step", "rich", "path", "code", "definition", "keys", "group") or inner:
+            previous = kind
+            continue
         if kind == "title":
             _, program, product, version, manual, date = block
             lines.append(f'.TH {escape(program.upper())} 1 {date} "{escape(product)} {escape(version)}"'
@@ -946,11 +1349,42 @@ def mdx_text(text: str) -> str:
     return text.replace("{", "&#123;").replace("}", "&#125;")
 
 
+def mdx_prose(text: str) -> str:
+    """A paragraph already escaped, kept a paragraph: MDX reads a block that starts with `import` or
+    `export` as a statement of the module, so the first letter of such a block is written as its entity."""
+    return re.sub(r"\A(import|export)(?=\s|\Z)", lambda found: f"&#{ord(found[1][0])};{found[1][1:]}", text)
+
+
 def mdx_code(text: str) -> str:
     """An inline code span holding `text` whatever backticks it carries."""
     fence = "`" * (max((len(run) for run in re.findall(r"`+", text)), default=0) + 1)
     pad = " " if text.startswith("`") or text.endswith("`") else ""
     return f"{fence}{pad}{text}{pad}{fence}"
+
+
+def mdx_spans(spans: list[tuple]) -> str:
+    """Spans in MDX: a literal as inline code, a parameter emphasised, a term strong, a pointer a link to
+    an anchor of the page."""
+    out = ""
+    for span in spans:
+        kind, text = span[0], span[1]
+        if kind == "text":
+            out += mdx_text(text)
+        elif kind == "literal":
+            out += mdx_code(text)
+        elif kind == "parameter":
+            out += f"*{mdx_text(text)}*"
+        elif kind == "term":
+            out += f"**{mdx_text(text)}**"
+        else:
+            out += f"[{mdx_code(text) if span[3] else mdx_text(text)}](#{span[2]})"
+    return out
+
+
+def mdx_fence(lines: list[str], language: str) -> str:
+    """A code block holding `lines` whatever backticks they carry."""
+    fence = "`" * max(3, max((len(run) for line in lines for run in re.findall(r"`+", line)), default=0) + 1)
+    return "\n".join([fence + language, *lines, fence])
 
 
 def mdx(page: list[tuple], body_only: bool = False) -> str:
@@ -961,6 +1395,45 @@ def mdx(page: list[tuple], body_only: bool = False) -> str:
     for block in page:
         kind = block[0]
         last = chunks[-1] if chunks else ""
+        inner = len(block) > 1 and block[-1] == "inner"   # part of the step before it: an item of its list
+        if inner:
+            block = block[:-1]
+            text = mdx_fence([block[1]], "sh") if kind == "example" else \
+                mdx_fence(block[1], block[2]) if kind == "code" else \
+                mdx_code(block[1]) if kind == "path" else \
+                mdx_spans(block[1]) if kind == "rich" else mdx_text(block[1])
+            chunks[-1] = last + "\n\n" + "\n".join("   " + line if line else "" for line in text.split("\n"))
+            continue
+        if kind == "chapter":
+            # An anchor of its own, made of the id: a link survives a translation of the title, and no
+            # component of a site is needed to resolve it.
+            chunks += [f'<a id="{block[1]}"></a>', f"## {mdx_text(block[2])}"]
+            continue
+        if kind == "anchor":
+            chunks.append(f'<a id="{block[1]}"></a>')
+            continue
+        if kind == "step":
+            chunks.append(f"{block[1]}. {mdx_spans(block[2])}")
+            continue
+        if kind == "rich":
+            chunks.append(mdx_prose(mdx_spans(block[1])))
+            continue
+        if kind == "path":
+            chunks.append(mdx_code(block[1]))
+            continue
+        if kind == "code":
+            chunks.append(mdx_fence(block[1], block[2]))
+            continue
+        if kind == "definition":
+            chunks.append(f"**{mdx_text(block[1])}**: {mdx_spans(block[2])}")
+            continue
+        if kind == "group":
+            chunks.append(f"**{mdx_text(block[1])}**")
+            continue
+        if kind == "keys":
+            item = f"- {mdx_code(block[1])}: {mdx_spans(block[2])}"
+            chunks[-1:] = [f"{last}\n{item}"] if last.startswith("- ") else [last, item] if chunks else [item]
+            continue
         if kind == "title":
             if not body_only:
                 chunks.append(f"# {mdx_text(block[1])}")
@@ -982,7 +1455,7 @@ def mdx(page: list[tuple], body_only: bool = False) -> str:
             line = f"{block[1]} {block[2]}" if kind == "usage" else block[1]
             chunks.append(f"```sh\n{line}\n```")
         elif kind == "para":
-            chunks.append(mdx_text(block[1]))
+            chunks.append(mdx_prose(mdx_text(block[1])))
         elif kind == "entry":
             item = f"- {mdx_code(block[1])}: {mdx_text(block[2])}"
             if last.startswith("- "):
@@ -1098,8 +1571,14 @@ def main(argv: list[str]) -> int:
         except (ValueError, KeyError, TypeError):
             sys.stderr.write(f"maelys-cli-man: {' '.join(argv)} gave no describe catalog\n{completed.stderr}")
             return 1
+    try:
+        guide = checked_guide(data)
+    except ValueError as error:
+        # A guide that breaks a rule: nothing is written, the member is named.
+        sys.stderr.write(f"maelys-cli-man: {error}\n")
+        return 1
     tr = translator(data, tag)
-    page = blocks(data, date, tr)
+    page = blocks(data, date, tr, guide)
     if untranslated:
         # Only the product's texts: the framework's own are its table's business.
         framework = set().union(*(table for table in _FRAMEWORK_TRANSLATIONS.values())) if _FRAMEWORK_TRANSLATIONS \

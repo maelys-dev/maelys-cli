@@ -551,6 +551,17 @@ source is the same on Linux and macOS for the same catalog and date.
 catalog form; the guidance is prose for humans and agents, never a source
 of command lines, which an agent builds from `input`.
 
+When the program declares a user guide (`x-maelys-guide`), the page opens
+on it: DESCRIPTION is the guide's paragraphs, GETTING STARTED its steps,
+then the product's sections under its own titles, then SYNTAX with the
+rule of the default command, and the reference as above, a command showing
+what the guide says of its usage and its options under the titles of their
+groups. The sentence of the contract that opened DESCRIPTION is the first
+of NOTES. EXAMPLES stays what it is. `maelys-cli-man` checks the guide as
+the catalog validation does and writes no page for one that breaks a rule;
+a guide of a version it does not know is left out whole, with a line on
+stderr. `docs/user-guide.md` says the rest.
+
 A documentation site takes the same page in MDX:
 `maelys-cli-man --format mdx` renders the same blocks -- a heading per section, a command line in a
 code block, an option or an operand as an item of a list -- and escapes
