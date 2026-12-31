@@ -189,6 +189,15 @@ static int code_is_stable(const char *code) {
 #define EXAMPLE_MAX_WORDS 64u
 #define EXAMPLE_MAX_LENGTH 2048u
 
+/* A name a guide refers to: the id of a section, the key of an example. */
+static int guide_name_is_valid(const char *name) {
+    if (!name || name[0] < 'a' || name[0] > 'z') return 0;
+    for (const char *p = name + 1; *p; ++p)
+        if (!((*p >= 'a' && *p <= 'z') || (*p >= '0' && *p <= '9') || *p == '-'))
+            return 0;
+    return 1;
+}
+
 static int validate_examples(
     const maelys_cli_app_t *app, const maelys_cli_command_t *command,
     maelys_cli_error_t *error) {
@@ -198,6 +207,26 @@ static int validate_examples(
         maelys_cli_error_set(error, MAELYS_CLI_CODE_UNEXPECTED, hint,
             "Catalog command '%s' counts examples it does not declare.", command->id);
         return -1;
+    }
+    /* A key names an example for a user guide: `[a-z][a-z0-9-]*`, once in
+     * the command. */
+    for (size_t e = 0u; e < command->example_count; ++e) {
+        const char *key = command->examples[e].key;
+        if (!key) continue;
+        if (!guide_name_is_valid(key)) {
+            maelys_cli_error_set(error, MAELYS_CLI_CODE_UNEXPECTED, hint,
+                "Catalog command '%s' has an example whose key '%s' is not "
+                "[a-z][a-z0-9-]*.", command->id, key);
+            return -1;
+        }
+        for (size_t f = 0u; f < e; ++f) {
+            if (command->examples[f].key && !strcmp(command->examples[f].key, key)) {
+                maelys_cli_error_set(error, MAELYS_CLI_CODE_UNEXPECTED, hint,
+                    "Catalog command '%s' has two examples with the key '%s'.",
+                    command->id, key);
+                return -1;
+            }
+        }
     }
     for (size_t e = 0u; e < command->example_count; ++e) {
         const maelys_cli_example_t *example = &command->examples[e];
@@ -814,6 +843,460 @@ static int validate_languages(const maelys_cli_app_t *app, maelys_cli_error_t *e
     return 0;
 }
 
+/* ---- the user guide (docs/user-guide.md) -------------------------------- */
+
+/* The literals and the parameters a text carries, one entry each: what a
+ * translation has to carry too, each as many times. */
+typedef struct guide_spans {
+    char **items;
+    size_t count;
+    size_t size;
+    int failed;   /* no memory: the comparison cannot be made */
+} guide_spans_t;
+
+static void guide_spans_add(guide_spans_t *spans, char kind, const char *text, size_t length) {
+    if (spans->failed) return;
+    if (spans->count == spans->size) {
+        size_t size = spans->size ? spans->size * 2u : 8u;
+        char **items = realloc(spans->items, size * sizeof(*items));
+        if (!items) {
+            spans->failed = 1;
+            return;
+        }
+        spans->items = items;
+        spans->size = size;
+    }
+    char *item = malloc(length + 2u);
+    if (!item) {
+        spans->failed = 1;
+        return;
+    }
+    item[0] = kind;
+    memcpy(item + 1, text, length);
+    item[length + 1u] = '\0';
+    spans->items[spans->count++] = item;
+}
+
+static void guide_spans_free(guide_spans_t *spans) {
+    for (size_t i = 0u; i < spans->count; ++i) free(spans->items[i]);
+    free(spans->items);
+    memset(spans, 0, sizeof(*spans));
+}
+
+static int guide_span_compare(const void *left, const void *right) {
+    return strcmp(*(char *const *)left, *(char *const *)right);
+}
+
+/* The same entries, whatever their order: a sentence is not built in the
+ * same order in every language. */
+static int guide_spans_equal(guide_spans_t *left, guide_spans_t *right) {
+    if (left->count != right->count) return 0;
+    if (left->count) {
+        qsort(left->items, left->count, sizeof(*left->items), guide_span_compare);
+        qsort(right->items, right->count, sizeof(*right->items), guide_span_compare);
+    }
+    for (size_t i = 0u; i < left->count; ++i)
+        if (strcmp(left->items[i], right->items[i]) != 0) return 0;
+    return 1;
+}
+
+/* Reads the marks of a prose text: `literal`, <PARAMETER>, *term*, a
+ * backslash keeping the next character as it is. Returns NULL, or what is
+ * wrong with them, as the end of a sentence. Adds to `spans`, when given,
+ * one entry per literal and per parameter. Inside a literal everything is
+ * literal; a parameter and a term hold no other mark. */
+static const char *guide_marks(const char *text, guide_spans_t *spans) {
+    for (const char *p = text; *p; ++p) {
+        if (*p == '\\') {
+            if (!p[1]) return "ends with a backslash that keeps no character";
+            ++p;
+            continue;
+        }
+        char open = *p;
+        if (open != '`' && open != '<' && open != '*') continue;
+        char close = open == '<' ? '>' : open;
+        const char *q = p + 1;
+        for (; *q && *q != close; ++q) {
+            if (*q == '\\') {
+                if (!q[1]) return "ends with a backslash that keeps no character";
+                ++q;
+            } else if (open != '`' && (*q == '`' || *q == '<' || *q == '*')) {
+                return "holds a mark inside a mark";
+            }
+        }
+        if (!*q)
+            return open == '`' ? "opens a literal with a backtick that does not close" :
+                open == '<' ? "opens a parameter with '<' that does not close" :
+                "opens a term with '*' that does not close";
+        if (q == p + 1) return "holds an empty mark";
+        if (spans && open != '*')
+            guide_spans_add(spans, open == '`' ? 'L' : 'P', p + 1, (size_t)(q - p) - 1u);
+        p = q;
+    }
+    return NULL;
+}
+
+static const char guide_hint[] =
+    "Declare the guide as docs/user-guide.md describes it.";
+
+/* A text of the guide that is shown as written: a title, a term, keys. */
+static int guide_plain(const char *where, const char *text, maelys_cli_error_t *error) {
+    if (text && *text && maelys_cli_text_is_terminal_safe(text)) return 0;
+    maelys_cli_error_set(error, MAELYS_CLI_CODE_UNEXPECTED, guide_hint,
+        "Catalog guide %s is empty or holds a control character.", where);
+    return -1;
+}
+
+/* A prose text of the guide: its marks are well formed, and each
+ * translation the tables give it carries its literals and parameters. */
+static int guide_prose(const maelys_cli_app_t *app, const char *where, const char *text,
+                       maelys_cli_error_t *error) {
+    if (guide_plain(where, text, error) != 0) return -1;
+    guide_spans_t source = {0};
+    const char *wrong = guide_marks(text, &source);
+    if (wrong) {
+        guide_spans_free(&source);
+        maelys_cli_error_set(error, MAELYS_CLI_CODE_UNEXPECTED, guide_hint,
+            "Catalog guide %s %s.", where, wrong);
+        return -1;
+    }
+    int result = 0;
+    for (size_t i = 0u; result == 0 && app->languages && i < app->language_count; ++i) {
+        const maelys_cli_language_t *language = &app->languages[i];
+        for (size_t k = 0u; result == 0 && k < language->translation_count; ++k) {
+            const maelys_cli_translation_t *entry = &language->translations[k];
+            if (strcmp(entry->source, text) != 0) continue;
+            guide_spans_t translated = {0};
+            wrong = guide_marks(entry->text, &translated);
+            if (wrong) {
+                maelys_cli_error_set(error, MAELYS_CLI_CODE_UNEXPECTED, guide_hint,
+                    "Catalog language '%s' translates the guide text %s into one that %s.",
+                    language->tag, where, wrong);
+                result = -1;
+            } else if (source.failed || translated.failed) {
+                maelys_cli_error_set(error, MAELYS_CLI_CODE_UNEXPECTED, NULL,
+                    "Catalog guide %s could not be checked: out of memory.", where);
+                result = -1;
+            } else if (!guide_spans_equal(&source, &translated)) {
+                maelys_cli_error_set(error, MAELYS_CLI_CODE_UNEXPECTED, guide_hint,
+                    "Catalog language '%s' translates the guide text %s without the "
+                    "literals and the parameters of its source, each as many times.",
+                    language->tag, where);
+                result = -1;
+            }
+            guide_spans_free(&translated);
+        }
+    }
+    if (result == 0 && source.failed) {
+        maelys_cli_error_set(error, MAELYS_CLI_CODE_UNEXPECTED, NULL,
+            "Catalog guide %s could not be checked: out of memory.", where);
+        result = -1;
+    }
+    guide_spans_free(&source);
+    return result;
+}
+
+static int guide_literal_is_set(const maelys_cli_guide_literal_t *literal) {
+    return literal->role != MAELYS_CLI_GUIDE_ROLE_NONE || literal->text ||
+        literal->language || literal->title;
+}
+
+/* A literal: one of the three roles, its lines without control character,
+ * a path when it is a file and for a file only, a language that is a word. */
+static int guide_literal(const char *where, const maelys_cli_guide_literal_t *literal,
+                         maelys_cli_error_t *error) {
+    const char *wrong = NULL;
+    if (literal->role != MAELYS_CLI_GUIDE_ROLE_FILE &&
+        literal->role != MAELYS_CLI_GUIDE_ROLE_INPUT &&
+        literal->role != MAELYS_CLI_GUIDE_ROLE_OUTPUT)
+        wrong = "has no role: a literal is a file, an input or an output";
+    else if (!translation_text_is_safe(literal->text))
+        wrong = "has a text that is empty or holds a control character";
+    else if (literal->role == MAELYS_CLI_GUIDE_ROLE_FILE &&
+             (!literal->title || !*literal->title ||
+              !maelys_cli_text_is_terminal_safe(literal->title)))
+        wrong = "is a file without the path that is its title";
+    else if (literal->role != MAELYS_CLI_GUIDE_ROLE_FILE && literal->title)
+        wrong = "has a title, which a file alone takes";
+    if (!wrong && literal->language) {
+        const char *p = literal->language;
+        int valid = *p >= 'a' && *p <= 'z';
+        for (; valid && *p; ++p)
+            valid = (*p >= 'a' && *p <= 'z') || (*p >= '0' && *p <= '9') ||
+                *p == '-' || *p == '+';
+        if (!valid) wrong = "has a language that is not [a-z][a-z0-9+-]*";
+    }
+    if (!wrong) return 0;
+    maelys_cli_error_set(error, MAELYS_CLI_CODE_UNEXPECTED, guide_hint,
+        "Catalog guide %s %s.", where, wrong);
+    return -1;
+}
+
+/* The command `COMMAND_ID#KEY` names, with `*example` the example of that
+ * key; NULL with `*wrong` saying why. A hidden command is on no page, so no
+ * guide names it; one this build cannot run may be named, since whether it
+ * runs depends on the build and not on the catalog. */
+static const maelys_cli_command_t *guide_example(
+    const maelys_cli_app_t *app, const char *reference,
+    const maelys_cli_example_t **example, const char **wrong) {
+    const char *hash = reference ? strchr(reference, '#') : NULL;
+    *example = NULL;
+    if (!hash || hash == reference || !hash[1]) {
+        *wrong = "is not COMMAND_ID#KEY";
+        return NULL;
+    }
+    size_t length = (size_t)(hash - reference);
+    char *id = malloc(length + 1u);
+    if (!id) {
+        *wrong = "could not be checked: out of memory";
+        return NULL;
+    }
+    memcpy(id, reference, length);
+    id[length] = '\0';
+    const maelys_cli_command_t *command = maelys_cli_app_find_command(app, id);
+    free(id);
+    if (!command) {
+        *wrong = "names a command the catalog does not declare";
+        return NULL;
+    }
+    if (command->hidden) {
+        *wrong = "names a hidden command";
+        return NULL;
+    }
+    for (size_t e = 0u; e < command->example_count; ++e) {
+        if (command->examples[e].key && !strcmp(command->examples[e].key, hash + 1)) {
+            *example = &command->examples[e];
+            return command;
+        }
+    }
+    *wrong = "names a key its command gives to no example";
+    return NULL;
+}
+
+static int guide_reference(const maelys_cli_app_t *app, const char *where,
+                           const char *reference, maelys_cli_error_t *error) {
+    const maelys_cli_example_t *example;
+    const char *wrong = NULL;
+    if (guide_example(app, reference, &example, &wrong)) return 0;
+    maelys_cli_error_set(error, MAELYS_CLI_CODE_UNEXPECTED, guide_hint,
+        "Catalog guide %s '%s' %s.", where, reference ? reference : "", wrong);
+    return -1;
+}
+
+static int guide_wrong(const char *where, const char *wrong, maelys_cli_error_t *error) {
+    maelys_cli_error_set(error, MAELYS_CLI_CODE_UNEXPECTED, guide_hint,
+        "Catalog guide %s %s.", where, wrong);
+    return -1;
+}
+
+enum {
+    GUIDE_TEXT = 1, GUIDE_TERM = 2, GUIDE_KEYS = 4, GUIDE_EXAMPLE = 8, GUIDE_RESULT = 16,
+    GUIDE_LITERAL = 32, GUIDE_SECTION = 64, GUIDE_COMMAND = 128
+};
+
+static int validate_guide_block(const maelys_cli_app_t *app, const char *where,
+                                const maelys_cli_guide_block_t *block,
+                                maelys_cli_error_t *error) {
+    const maelys_cli_guide_t *guide = app->user_guide;
+    unsigned set = (block->text ? GUIDE_TEXT : 0u) | (block->term ? GUIDE_TERM : 0u) |
+        (block->keys ? GUIDE_KEYS : 0u) | (block->example ? GUIDE_EXAMPLE : 0u) |
+        (block->result ? GUIDE_RESULT : 0u) |
+        (guide_literal_is_set(&block->literal) ? GUIDE_LITERAL : 0u) |
+        (block->section ? GUIDE_SECTION : 0u) | (block->command ? GUIDE_COMMAND : 0u);
+    unsigned required = 0u, allowed = 0u;
+    switch (block->kind) {
+        case MAELYS_CLI_GUIDE_BLOCK_PARAGRAPH: required = allowed = GUIDE_TEXT; break;
+        case MAELYS_CLI_GUIDE_BLOCK_DEFINITION: required = allowed = GUIDE_TERM | GUIDE_TEXT; break;
+        case MAELYS_CLI_GUIDE_BLOCK_KEYS: required = allowed = GUIDE_KEYS | GUIDE_TEXT; break;
+        case MAELYS_CLI_GUIDE_BLOCK_EXAMPLE:
+            required = GUIDE_EXAMPLE;
+            allowed = GUIDE_EXAMPLE | GUIDE_RESULT;
+            break;
+        case MAELYS_CLI_GUIDE_BLOCK_LITERAL: required = allowed = GUIDE_LITERAL; break;
+        case MAELYS_CLI_GUIDE_BLOCK_SEE: allowed = GUIDE_SECTION | GUIDE_COMMAND; break;
+        case MAELYS_CLI_GUIDE_BLOCK_NONE:
+        default: return guide_wrong(where, "has no kind", error);
+    }
+    if ((set & required) != required)
+        return guide_wrong(where, "lacks a member its kind requires", error);
+    if (set & ~allowed)
+        return guide_wrong(where, "has a member its kind does not take", error);
+    char member[400];
+    if (set & GUIDE_TEXT) {
+        (void)snprintf(member, sizeof(member), "%s.text", where);
+        if (guide_prose(app, member, block->text, error) != 0) return -1;
+    }
+    if (set & GUIDE_TERM) {
+        (void)snprintf(member, sizeof(member), "%s.term", where);
+        if (guide_plain(member, block->term, error) != 0) return -1;
+    }
+    if (set & GUIDE_KEYS) {
+        (void)snprintf(member, sizeof(member), "%s.keys", where);
+        if (guide_plain(member, block->keys, error) != 0) return -1;
+    }
+    if (set & GUIDE_EXAMPLE) {
+        (void)snprintf(member, sizeof(member), "%s.example", where);
+        if (guide_reference(app, member, block->example, error) != 0) return -1;
+    }
+    if (set & GUIDE_RESULT) {
+        (void)snprintf(member, sizeof(member), "%s.result", where);
+        if (guide_prose(app, member, block->result, error) != 0) return -1;
+    }
+    if ((set & GUIDE_LITERAL) && guide_literal(where, &block->literal, error) != 0) return -1;
+    if (block->kind == MAELYS_CLI_GUIDE_BLOCK_SEE) {
+        if (!(set & GUIDE_SECTION) == !(set & GUIDE_COMMAND))
+            return guide_wrong(where, "points to a section or to a command, one of the two", error);
+        if (set & GUIDE_SECTION) {
+            int found = 0;
+            for (size_t i = 0u; !found && i < guide->section_count; ++i)
+                found = guide->sections[i].id && !strcmp(guide->sections[i].id, block->section);
+            if (!found) {
+                maelys_cli_error_set(error, MAELYS_CLI_CODE_UNEXPECTED, guide_hint,
+                    "Catalog guide %s points to the section '%s', which the guide does "
+                    "not declare.", where, block->section);
+                return -1;
+            }
+        } else {
+            const maelys_cli_command_t *command =
+                maelys_cli_app_find_command(app, block->command);
+            if (!command || command->hidden) {
+                maelys_cli_error_set(error, MAELYS_CLI_CODE_UNEXPECTED, guide_hint,
+                    "Catalog guide %s points to the command '%s', which %s.", where,
+                    block->command, command ? "is hidden" : "the catalog does not declare");
+                return -1;
+            }
+        }
+    }
+    return 0;
+}
+
+static int validate_guide_command(const maelys_cli_app_t *app, size_t index,
+                                  maelys_cli_error_t *error) {
+    const maelys_cli_guide_t *guide = app->user_guide;
+    const maelys_cli_guide_command_t *notes = &guide->commands[index];
+    char where[320], member[400];
+    (void)snprintf(where, sizeof(where), "commands[%zu]", index);
+    const maelys_cli_command_t *command = notes->command && *notes->command ?
+        maelys_cli_app_find_command(app, notes->command) : NULL;
+    if (!command || command->hidden) {
+        maelys_cli_error_set(error, MAELYS_CLI_CODE_UNEXPECTED, guide_hint,
+            "Catalog guide %s names the command '%s', which %s.", where,
+            notes->command ? notes->command : "",
+            command ? "is hidden" : "the catalog does not declare");
+        return -1;
+    }
+    (void)snprintf(where, sizeof(where), "commands[%s]", command->id);
+    for (size_t i = 0u; i < index; ++i)
+        if (guide->commands[i].command && !strcmp(guide->commands[i].command, command->id))
+            return guide_wrong(where, "is declared twice", error);
+    if (notes->group_count && !notes->groups)
+        return guide_wrong(where, "counts groups it does not declare", error);
+    if ((!notes->usage || !notes->usage[0]) && notes->group_count == 0u)
+        return guide_wrong(where, "says nothing: declare its usage or its groups", error);
+    for (size_t i = 0u; notes->usage && notes->usage[i]; ++i) {
+        (void)snprintf(member, sizeof(member), "%s.usage[%zu]", where, i);
+        if (guide_prose(app, member, notes->usage[i], error) != 0) return -1;
+    }
+    for (size_t g = 0u; g < notes->group_count; ++g) {
+        const maelys_cli_guide_group_t *group = &notes->groups[g];
+        (void)snprintf(member, sizeof(member), "%s.groups[%zu].title", where, g);
+        if (guide_plain(member, group->title, error) != 0) return -1;
+        (void)snprintf(member, sizeof(member), "%s.groups[%zu]", where, g);
+        if (!group->options || !group->options[0])
+            return guide_wrong(member, "names no option", error);
+        for (size_t o = 0u; group->options[o]; ++o) {
+            const char *name = group->options[o];
+            const maelys_cli_option_t *option = NULL;
+            for (size_t j = 0u; !option && j < command->option_count; ++j)
+                if (!strcmp(command->options[j].name, name)) option = &command->options[j];
+            if (!option || option->hidden) {
+                maelys_cli_error_set(error, MAELYS_CLI_CODE_UNEXPECTED, guide_hint,
+                    "Catalog guide %s names the option --%s, which %s.", member, name,
+                    option ? "is hidden" : "the command does not declare");
+                return -1;
+            }
+            /* Once in the groups of its command: an option has one place. */
+            for (size_t h = 0u; h <= g; ++h) {
+                for (size_t q = 0u; notes->groups[h].options && notes->groups[h].options[q] &&
+                         (h < g || q < o); ++q) {
+                    if (!strcmp(notes->groups[h].options[q], name)) {
+                        maelys_cli_error_set(error, MAELYS_CLI_CODE_UNEXPECTED, guide_hint,
+                            "Catalog guide %s names the option --%s, which a group "
+                            "already holds.", member, name);
+                        return -1;
+                    }
+                }
+            }
+        }
+    }
+    return 0;
+}
+
+static int validate_guide(const maelys_cli_app_t *app, maelys_cli_error_t *error) {
+    const maelys_cli_guide_t *guide = app->user_guide;
+    char where[320], member[400];
+    if ((guide->start_count && !guide->start) || (guide->section_count && !guide->sections) ||
+        (guide->command_count && !guide->commands))
+        return guide_wrong("start, sections or commands", "counts entries it does not declare",
+            error);
+    size_t paragraphs = 0u;
+    for (; guide->description && guide->description[paragraphs]; ++paragraphs) {
+        (void)snprintf(where, sizeof(where), "description[%zu]", paragraphs);
+        if (guide_prose(app, where, guide->description[paragraphs], error) != 0) return -1;
+    }
+    if (!paragraphs && !guide->start_count && !guide->section_count && !guide->command_count) {
+        maelys_cli_error_set(error, MAELYS_CLI_CODE_UNEXPECTED, guide_hint,
+            "Catalog guide is empty: declare a description, a start, a section or a command.");
+        return -1;
+    }
+    for (size_t i = 0u; i < guide->start_count; ++i) {
+        const maelys_cli_guide_step_t *step = &guide->start[i];
+        (void)snprintf(where, sizeof(where), "start[%zu]", i);
+        (void)snprintf(member, sizeof(member), "%s.text", where);
+        if (guide_prose(app, member, step->text, error) != 0) return -1;
+        if (step->example && guide_literal_is_set(&step->literal))
+            return guide_wrong(where, "shows an example and a literal, where a step shows one",
+                error);
+        if (step->example) {
+            (void)snprintf(member, sizeof(member), "%s.example", where);
+            if (guide_reference(app, member, step->example, error) != 0) return -1;
+        }
+        if (guide_literal_is_set(&step->literal)) {
+            (void)snprintf(member, sizeof(member), "%s.literal", where);
+            if (guide_literal(member, &step->literal, error) != 0) return -1;
+        }
+        if (step->result) {
+            (void)snprintf(member, sizeof(member), "%s.result", where);
+            if (guide_prose(app, member, step->result, error) != 0) return -1;
+        }
+    }
+    for (size_t i = 0u; i < guide->section_count; ++i) {
+        const maelys_cli_guide_section_t *section = &guide->sections[i];
+        (void)snprintf(where, sizeof(where), "sections[%zu]", i);
+        if (!guide_name_is_valid(section->id))
+            return guide_wrong(where, "has an id that is not [a-z][a-z0-9-]*", error);
+        (void)snprintf(where, sizeof(where), "sections[%s]", section->id);
+        for (size_t j = 0u; j < i; ++j)
+            if (!strcmp(guide->sections[j].id, section->id))
+                return guide_wrong(where, "is declared twice", error);
+        (void)snprintf(member, sizeof(member), "%s.title", where);
+        if (guide_plain(member, section->title, error) != 0) return -1;
+        if (!section->blocks || section->block_count == 0u)
+            return guide_wrong(where, "has no block", error);
+    }
+    /* The blocks once every section is known: one may point to a later one. */
+    for (size_t i = 0u; i < guide->section_count; ++i) {
+        const maelys_cli_guide_section_t *section = &guide->sections[i];
+        for (size_t b = 0u; b < section->block_count; ++b) {
+            (void)snprintf(where, sizeof(where), "sections[%s].blocks[%zu]", section->id, b);
+            if (validate_guide_block(app, where, &section->blocks[b], error) != 0) return -1;
+        }
+    }
+    for (size_t i = 0u; i < guide->command_count; ++i)
+        if (validate_guide_command(app, i, error) != 0) return -1;
+    return 0;
+}
+
 int maelys_cli_catalog_validate(
     const maelys_cli_app_t *app, maelys_cli_error_t *error) {
     if (!app || !app->program || !*app->program || !app->product ||
@@ -848,6 +1331,10 @@ int maelys_cli_catalog_validate(
     }
     if ((app->languages || app->language_count) && validate_languages(app, error) != 0)
         return -1;
+    /* The guide last of all: it names commands, examples and options the
+     * catalog must already be known to declare well, and its translations
+     * are read from tables already known to be well formed. */
+    if (app->user_guide && validate_guide(app, error) != 0) return -1;
     for (size_t i = 0u; i < count; ++i) {
         const maelys_cli_command_t *command = maelys_cli_app_command_at(app, i);
         for (size_t j = i + 1u; j < count; ++j) {
@@ -2827,8 +3314,12 @@ static int describe_command_body(
                 if (maelys_cli_json_stringn(writer, word, length) != 0) return -1;
                 word = end ? end + 1 : word + length;
             }
+            /* The key a user guide names the example by, an extension member
+             * (docs/user-guide.md); an example without one is written as before. */
             if (maelys_cli_json_end_array(writer) != 0 ||
                 maelys_cli_json_key_string(writer, "summary", example->summary) != 0 ||
+                (example->key &&
+                 maelys_cli_json_key_string(writer, "x-maelys-key", example->key) != 0) ||
                 maelys_cli_json_end_object(writer) != 0)
                 return -1;
         }
@@ -2891,6 +3382,151 @@ static int describe_translations(const maelys_cli_app_t *app, maelys_cli_json_wr
     }
     return maelys_cli_json_end_object(writer) == 0 && maelys_cli_json_end_object(writer) == 0 ?
         0 : -1;
+}
+
+/* The members of a literal, in an object the caller opened: role, title,
+ * language, text. */
+static int describe_guide_literal(maelys_cli_json_writer_t *writer,
+                                  const maelys_cli_guide_literal_t *literal) {
+    const char *role = literal->role == MAELYS_CLI_GUIDE_ROLE_FILE ? "file" :
+        literal->role == MAELYS_CLI_GUIDE_ROLE_INPUT ? "input" : "output";
+    if (maelys_cli_json_key_string(writer, "role", role) != 0 ||
+        (literal->title && maelys_cli_json_key_string(writer, "title", literal->title) != 0) ||
+        (literal->language &&
+         maelys_cli_json_key_string(writer, "language", literal->language) != 0) ||
+        maelys_cli_json_key_string(writer, "text", literal->text) != 0)
+        return -1;
+    return 0;
+}
+
+static int describe_guide_strings(maelys_cli_json_writer_t *writer, const char *key,
+                                  const char *const *strings, const char *prefix) {
+    if (maelys_cli_json_key(writer, key) != 0 || maelys_cli_json_begin_array(writer) != 0)
+        return -1;
+    for (size_t i = 0u; strings[i]; ++i) {
+        size_t length = strlen(prefix) + strlen(strings[i]) + 1u;
+        char *spelled = malloc(length);
+        if (!spelled) return -1;
+        (void)snprintf(spelled, length, "%s%s", prefix, strings[i]);
+        int written = maelys_cli_json_string(writer, spelled);
+        free(spelled);
+        if (written != 0) return -1;
+    }
+    return maelys_cli_json_end_array(writer) == 0 ? 0 : -1;
+}
+
+/* x-maelys-guide: {"version": 1, "description", "start", "sections",
+ * "commands"}, each member present when the guide declares it, in the
+ * canonical language of the catalog whatever the language asked for: its
+ * translations travel in x-maelys-translations, each text its own key. The
+ * form is docs/user-guide.md's, the same in the three runtimes. */
+static int describe_guide(const maelys_cli_app_t *app, maelys_cli_json_writer_t *writer) {
+    const maelys_cli_guide_t *guide = app->user_guide;
+    if (maelys_cli_json_key(writer, "x-maelys-guide") != 0 ||
+        maelys_cli_json_begin_object(writer) != 0 ||
+        maelys_cli_json_key_integer(writer, "version", 1) != 0)
+        return -1;
+    if (guide->description && guide->description[0] &&
+        describe_guide_strings(writer, "description", guide->description, "") != 0)
+        return -1;
+    if (guide->start_count) {
+        if (maelys_cli_json_key(writer, "start") != 0 ||
+            maelys_cli_json_begin_array(writer) != 0)
+            return -1;
+        for (size_t i = 0u; i < guide->start_count; ++i) {
+            const maelys_cli_guide_step_t *step = &guide->start[i];
+            if (maelys_cli_json_begin_object(writer) != 0 ||
+                maelys_cli_json_key_string(writer, "text", step->text) != 0 ||
+                (step->example &&
+                 maelys_cli_json_key_string(writer, "example", step->example) != 0))
+                return -1;
+            if (step->literal.role != MAELYS_CLI_GUIDE_ROLE_NONE &&
+                (maelys_cli_json_key(writer, "literal") != 0 ||
+                 maelys_cli_json_begin_object(writer) != 0 ||
+                 describe_guide_literal(writer, &step->literal) != 0 ||
+                 maelys_cli_json_end_object(writer) != 0))
+                return -1;
+            if ((step->result &&
+                 maelys_cli_json_key_string(writer, "result", step->result) != 0) ||
+                maelys_cli_json_end_object(writer) != 0)
+                return -1;
+        }
+        if (maelys_cli_json_end_array(writer) != 0) return -1;
+    }
+    if (guide->section_count) {
+        if (maelys_cli_json_key(writer, "sections") != 0 ||
+            maelys_cli_json_begin_array(writer) != 0)
+            return -1;
+        for (size_t i = 0u; i < guide->section_count; ++i) {
+            const maelys_cli_guide_section_t *section = &guide->sections[i];
+            if (maelys_cli_json_begin_object(writer) != 0 ||
+                maelys_cli_json_key_string(writer, "id", section->id) != 0 ||
+                maelys_cli_json_key_string(writer, "title", section->title) != 0 ||
+                maelys_cli_json_key(writer, "blocks") != 0 ||
+                maelys_cli_json_begin_array(writer) != 0)
+                return -1;
+            for (size_t b = 0u; b < section->block_count; ++b) {
+                const maelys_cli_guide_block_t *block = &section->blocks[b];
+                static const char *const kinds[] = {
+                    "", "paragraph", "definition", "keys", "example", "literal", "see"};
+                if (maelys_cli_json_begin_object(writer) != 0 ||
+                    maelys_cli_json_key_string(writer, "kind", kinds[block->kind]) != 0 ||
+                    (block->term &&
+                     maelys_cli_json_key_string(writer, "term", block->term) != 0) ||
+                    (block->keys &&
+                     maelys_cli_json_key_string(writer, "keys", block->keys) != 0) ||
+                    (block->example &&
+                     maelys_cli_json_key_string(writer, "example", block->example) != 0) ||
+                    (block->kind == MAELYS_CLI_GUIDE_BLOCK_LITERAL &&
+                     describe_guide_literal(writer, &block->literal) != 0) ||
+                    (block->text &&
+                     maelys_cli_json_key_string(writer, "text", block->text) != 0) ||
+                    (block->result &&
+                     maelys_cli_json_key_string(writer, "result", block->result) != 0) ||
+                    (block->section &&
+                     maelys_cli_json_key_string(writer, "section", block->section) != 0) ||
+                    (block->command &&
+                     maelys_cli_json_key_string(writer, "command", block->command) != 0) ||
+                    maelys_cli_json_end_object(writer) != 0)
+                    return -1;
+            }
+            if (maelys_cli_json_end_array(writer) != 0 ||
+                maelys_cli_json_end_object(writer) != 0)
+                return -1;
+        }
+        if (maelys_cli_json_end_array(writer) != 0) return -1;
+    }
+    if (guide->command_count) {
+        if (maelys_cli_json_key(writer, "commands") != 0 ||
+            maelys_cli_json_begin_array(writer) != 0)
+            return -1;
+        for (size_t i = 0u; i < guide->command_count; ++i) {
+            const maelys_cli_guide_command_t *notes = &guide->commands[i];
+            if (maelys_cli_json_begin_object(writer) != 0 ||
+                maelys_cli_json_key_string(writer, "command", notes->command) != 0 ||
+                (notes->usage && notes->usage[0] &&
+                 describe_guide_strings(writer, "usage", notes->usage, "") != 0))
+                return -1;
+            if (notes->group_count) {
+                if (maelys_cli_json_key(writer, "groups") != 0 ||
+                    maelys_cli_json_begin_array(writer) != 0)
+                    return -1;
+                for (size_t g = 0u; g < notes->group_count; ++g) {
+                    if (maelys_cli_json_begin_object(writer) != 0 ||
+                        maelys_cli_json_key_string(writer, "title",
+                            notes->groups[g].title) != 0 ||
+                        describe_guide_strings(writer, "options",
+                            notes->groups[g].options, "--") != 0 ||
+                        maelys_cli_json_end_object(writer) != 0)
+                        return -1;
+                }
+                if (maelys_cli_json_end_array(writer) != 0) return -1;
+            }
+            if (maelys_cli_json_end_object(writer) != 0) return -1;
+        }
+        if (maelys_cli_json_end_array(writer) != 0) return -1;
+    }
+    return maelys_cli_json_end_object(writer) == 0 ? 0 : -1;
 }
 
 static int describe_data(
@@ -2959,6 +3595,9 @@ static int describe_data(
     if (((app->languages && app->language_count) || app->canonical_language) &&
         describe_translations(app, writer) != 0)
         return -1;
+    /* How the program is used, for a manual page and a site to render: the
+     * catalog form alone, like the two members above. */
+    if (app->user_guide && describe_guide(app, writer) != 0) return -1;
     if (!summary) {
         if (maelys_cli_json_key(writer, "output") != 0 ||
             maelys_cli_json_begin_object(writer) != 0 ||

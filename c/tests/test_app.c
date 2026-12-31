@@ -349,6 +349,7 @@ static const maelys_cli_app_t app = {
     NULL,
     NULL,
     0u,
+    NULL,
     NULL
 };
 
@@ -415,7 +416,7 @@ static const maelys_cli_command_t accented_commands[] = {
 };
 static const maelys_cli_app_t accented_app = {
     "prog", "Test Product", "9.9.9", NULL, accented_commands, 1u, NULL, 0u, NULL, NULL, NULL, NULL,
-    NULL, 0u, NULL
+    NULL, 0u, NULL, NULL
 };
 
 /* The synopsis of help, one rule over usage (agent-cli/v2, section 10): the
@@ -2393,6 +2394,336 @@ static int test_invalid_languages(void) {
     return 1;
 }
 
+/* The user guide (docs/user-guide.md): what a product declares once, what
+ * describe carries as x-maelys-guide, and what the catalog validation
+ * refuses. */
+static const maelys_cli_example_t guide_examples[] = {
+    {MAELYS_CLI_EXAMPLE("pick bash", "Pick bash."), .key = "first"},
+    {MAELYS_CLI_EXAMPLE("pick zsh --as zsh", "Pick zsh."), .key = "second"},
+    {MAELYS_CLI_EXAMPLE("pick bash --text x", "No key.")},
+};
+static const maelys_cli_operand_t guide_operands[] = {
+    {MAELYS_CLI_OPERAND_CHOICE("SHELL", "Shell.", shells)},
+};
+static const maelys_cli_option_t guide_options[] = {
+    {MAELYS_CLI_CHOICE("as", "Named.", shells), .value_name = "KIND"},
+    {MAELYS_CLI_STRING("text", "TEXT", "Text.")},
+    {MAELYS_CLI_FLAG("quiet", "Quiet.")},
+    {MAELYS_CLI_FLAG("trace", "Trace."), .hidden = 1},
+};
+static const maelys_cli_command_t guide_commands[] = {
+    {MAELYS_CLI_READ("pick", "pick", "Choices.", command_make),
+     MAELYS_CLI_OPERANDS(guide_operands), MAELYS_CLI_OPTIONS(guide_options),
+     MAELYS_CLI_EXAMPLES(guide_examples)},
+    {MAELYS_CLI_READ("secret", "secret", "Hidden.", command_nothing), .hidden = 1},
+    {MAELYS_CLI_READ("later", "later", "Later.", NULL), .unavailable = "Not in this build."},
+};
+static const char *const guide_description[] = {
+    "Prog picks a shell. Run `prog pick <SHELL>`.", "A *pick* is a choice kept.", NULL};
+static const maelys_cli_guide_step_t guide_start[] = {
+    {MAELYS_CLI_GUIDE_STEP("Declare a shell."),
+     .literal = {MAELYS_CLI_GUIDE_LITERAL_FILE("~/.config/prog/shells.conf", "ini",
+         "[shell bash]\npath = /bin/bash\n")}},
+    {MAELYS_CLI_GUIDE_STEP("Pick it."), .example = "pick#first",
+     .result = "It prints `bash`."},
+};
+static const maelys_cli_guide_block_t guide_blocks[] = {
+    {MAELYS_CLI_GUIDE_PARAGRAPH("Escaped: 2 \\* 3 \\< 7, and a \\` too.")},
+    {MAELYS_CLI_GUIDE_DEFINITION("pick", "A choice kept.")},
+    {MAELYS_CLI_GUIDE_KEYS("Ctrl+G o", "Opens the picker.")},
+    {MAELYS_CLI_GUIDE_EXAMPLE("pick#second"), .result = "It prints `zsh`."},
+    {MAELYS_CLI_GUIDE_INPUT("sh", "ssh host1.example\n")},
+    {MAELYS_CLI_GUIDE_OUTPUT("bash\n")},
+    {MAELYS_CLI_GUIDE_SEE_SECTION("more")},
+    {MAELYS_CLI_GUIDE_SEE_COMMAND("later")},
+};
+static const maelys_cli_guide_block_t guide_more[] = {
+    {MAELYS_CLI_GUIDE_PARAGRAPH("More.")},
+};
+static const maelys_cli_guide_section_t guide_sections[] = {
+    {MAELYS_CLI_GUIDE_SECTION("picks", "Picks", guide_blocks)},
+    {MAELYS_CLI_GUIDE_SECTION("more", "More", guide_more)},
+};
+static const char *const guide_usage[] = {"`--as` names the kind.", NULL};
+static const char *const guide_group_options[] = {"as", "text", NULL};
+static const maelys_cli_guide_group_t guide_groups[] = {
+    {MAELYS_CLI_GUIDE_GROUP("Choose", guide_group_options)},
+};
+static const maelys_cli_guide_command_t guide_notes[] = {
+    {MAELYS_CLI_GUIDE_COMMAND("pick"), .usage = guide_usage, MAELYS_CLI_GUIDE_GROUPS(guide_groups)},
+};
+static const maelys_cli_guide_t guide_whole = {
+    .description = guide_description, MAELYS_CLI_GUIDE_START(guide_start),
+    MAELYS_CLI_GUIDE_SECTIONS(guide_sections), MAELYS_CLI_GUIDE_COMMANDS(guide_notes),
+};
+static const maelys_cli_translation_t guide_fr[] = {
+    {"Prog picks a shell. Run `prog pick <SHELL>`.", "Lancez `prog pick <SHELL>` : Prog choisit un shell."},
+    {"A *pick* is a choice kept.", "Un *choix* est gardé."},
+    {"It prints `bash`.", "Il affiche `bash`."},
+};
+static const maelys_cli_language_t guide_tables[] = {{"fr", guide_fr, 3u}};
+static const maelys_cli_app_t guide_app = {
+    .program = "prog", .product = "Test Product", .version = "9.9.9",
+    .commands = guide_commands, .command_count = MAELYS_CLI_COUNT(guide_commands),
+    .languages = guide_tables, .language_count = 1u, .user_guide = &guide_whole,
+};
+
+static int test_user_guide(void) {
+    run_result_t result = RUN_IN(&guide_app, "describe", "--format", "json", "--compact");
+    CHECK(result.code == 0 &&
+        strstr(result.out, "\"x-maelys-guide\":{\"version\":1,\"description\":["
+            "\"Prog picks a shell. Run `prog pick <SHELL>`.\",\"A *pick* is a choice kept.\"],"
+            "\"start\":[{\"text\":\"Declare a shell.\",\"literal\":{\"role\":\"file\","
+            "\"title\":\"~/.config/prog/shells.conf\",\"language\":\"ini\","
+            "\"text\":\"[shell bash]\\npath = /bin/bash\\n\"}},"
+            "{\"text\":\"Pick it.\",\"example\":\"pick#first\",\"result\":\"It prints `bash`.\"}],") &&
+        strstr(result.out, "\"sections\":[{\"id\":\"picks\",\"title\":\"Picks\",\"blocks\":["
+            "{\"kind\":\"paragraph\",\"text\":\"Escaped: 2 \\\\* 3 \\\\< 7, and a \\\\` too.\"},"
+            "{\"kind\":\"definition\",\"term\":\"pick\",\"text\":\"A choice kept.\"},"
+            "{\"kind\":\"keys\",\"keys\":\"Ctrl+G o\",\"text\":\"Opens the picker.\"},"
+            "{\"kind\":\"example\",\"example\":\"pick#second\",\"result\":\"It prints `zsh`.\"},"
+            "{\"kind\":\"literal\",\"role\":\"input\",\"language\":\"sh\","
+            "\"text\":\"ssh host1.example\\n\"},"
+            "{\"kind\":\"literal\",\"role\":\"output\",\"text\":\"bash\\n\"},"
+            "{\"kind\":\"see\",\"section\":\"more\"},{\"kind\":\"see\",\"command\":\"later\"}]},"
+            "{\"id\":\"more\",\"title\":\"More\",\"blocks\":[{\"kind\":\"paragraph\","
+            "\"text\":\"More.\"}]}],") &&
+        strstr(result.out, "\"commands\":[{\"command\":\"pick\",\"usage\":[\"`--as` names the "
+            "kind.\"],\"groups\":[{\"title\":\"Choose\",\"options\":[\"--as\",\"--text\"]}]}]}") &&
+        /* The key travels with its example; an example without one is as before. */
+        strstr(result.out, "\"summary\":\"Pick bash.\",\"x-maelys-key\":\"first\"}") &&
+        strstr(result.out, "\"summary\":\"No key.\"}"));
+    release(&result);
+    /* The catalog form alone carries the guide; the key goes where its example goes. */
+    result = RUN_IN(&guide_app, "describe", "--summary", "--format", "json", "--compact");
+    CHECK(result.code == 0 && !strstr(result.out, "x-maelys-guide") &&
+        !strstr(result.out, "x-maelys-key"));
+    release(&result);
+    result = RUN_IN(&guide_app, "describe", "pick", "--format", "json", "--compact");
+    CHECK(result.code == 0 && !strstr(result.out, "x-maelys-guide") &&
+        strstr(result.out, "\"x-maelys-key\":\"second\""));
+    release(&result);
+    /* The same document whatever the language asked for. */
+    {
+        run_result_t english = RUN_IN(&guide_app, "describe", "--format", "json", "--compact");
+        run_result_t french = RUN_IN(&guide_app, "describe", "--format", "json", "--compact",
+            "--lang", "fr");
+        CHECK(english.code == 0 && french.code == 0 && !strcmp(english.out, french.out));
+        release(&english);
+        release(&french);
+    }
+    /* No guide: nothing of it in describe. */
+    {
+        maelys_cli_app_t plain = guide_app;
+        plain.user_guide = NULL;
+        plain.commands = help_commands;
+        plain.command_count = MAELYS_CLI_COUNT(help_commands);
+        plain.languages = NULL;
+        plain.language_count = 0u;
+        result = RUN_IN(&plain, "describe", "--format", "json", "--compact");
+        CHECK(result.code == 0 && !strstr(result.out, "x-maelys-guide") &&
+            !strstr(result.out, "x-maelys-key"));
+        release(&result);
+    }
+    return 1;
+}
+
+/* A guide the catalog validation refuses, at startup, naming the member. */
+static int test_invalid_user_guide(void) {
+    static const char *const no_paragraph[] = {NULL};
+    static const char *const open_literal[] = {"Run `prog pick.", NULL};
+    static const char *const open_parameter[] = {"Run <SHELL now.", NULL};
+    static const char *const open_term[] = {"A *pick is kept.", NULL};
+    static const char *const nested[] = {"A *pick `bash`* is kept.", NULL};
+    static const char *const empty_mark[] = {"A `` is kept.", NULL};
+    static const char *const trailing[] = {"Ends badly\\", NULL};
+    static const char *const control[] = {"A\ttab.", NULL};
+    static const char *const empty_text[] = {"", NULL};
+    static const char *const translated[] = {"Prog picks a shell. Run `prog pick <SHELL>`.", NULL};
+    static const char *const fine[] = {"Fine.", NULL};
+    static const maelys_cli_guide_step_t both[] = {
+        {MAELYS_CLI_GUIDE_STEP("Both."), .example = "pick#first",
+         .literal = {MAELYS_CLI_GUIDE_LITERAL_OUTPUT("bash\n")}}};
+    static const maelys_cli_guide_step_t no_text[] = {{.example = "pick#first"}};
+    static const maelys_cli_guide_step_t bad_reference[] = {
+        {MAELYS_CLI_GUIDE_STEP("Pick."), .example = "pick"}};
+    static const maelys_cli_guide_step_t unknown_command[] = {
+        {MAELYS_CLI_GUIDE_STEP("Pick."), .example = "nope#first"}};
+    static const maelys_cli_guide_step_t hidden_command[] = {
+        {MAELYS_CLI_GUIDE_STEP("Pick."), .example = "secret#first"}};
+    static const maelys_cli_guide_step_t unknown_key[] = {
+        {MAELYS_CLI_GUIDE_STEP("Pick."), .example = "pick#third"}};
+    static const maelys_cli_guide_step_t no_role[] = {
+        {MAELYS_CLI_GUIDE_STEP("Pick."), .literal = {.text = "x\n"}}};
+    static const maelys_cli_guide_step_t file_without_title[] = {
+        {MAELYS_CLI_GUIDE_STEP("Pick."), .literal = {MAELYS_CLI_GUIDE_LITERAL_FILE(NULL, NULL, "x\n")}}};
+    static const maelys_cli_guide_step_t titled_output[] = {
+        {MAELYS_CLI_GUIDE_STEP("Pick."),
+         .literal = {MAELYS_CLI_GUIDE_LITERAL_OUTPUT("x\n"), .title = "out"}}};
+    static const maelys_cli_guide_step_t bad_language[] = {
+        {MAELYS_CLI_GUIDE_STEP("Pick."), .literal = {MAELYS_CLI_GUIDE_LITERAL_INPUT("sh```", "x\n")}}};
+    static const maelys_cli_guide_step_t literal_control[] = {
+        {MAELYS_CLI_GUIDE_STEP("Pick."), .literal = {MAELYS_CLI_GUIDE_LITERAL_OUTPUT("a\tb\n")}}};
+    static const maelys_cli_guide_block_t one[] = {{MAELYS_CLI_GUIDE_PARAGRAPH("One.")}};
+    static const maelys_cli_guide_block_t no_kind[] = {{.text = "No kind."}};
+    static const maelys_cli_guide_block_t lacks[] = {{MAELYS_CLI_GUIDE_DEFINITION("term", NULL)}};
+    static const maelys_cli_guide_block_t extra[] = {
+        {MAELYS_CLI_GUIDE_PARAGRAPH("One."), .term = "term"}};
+    static const maelys_cli_guide_block_t see_both[] = {
+        {MAELYS_CLI_GUIDE_SEE_SECTION("a"), .command = "pick"}};
+    static const maelys_cli_guide_block_t see_none[] = {{.kind = MAELYS_CLI_GUIDE_BLOCK_SEE}};
+    static const maelys_cli_guide_block_t see_unknown[] = {{MAELYS_CLI_GUIDE_SEE_SECTION("nowhere")}};
+    static const maelys_cli_guide_block_t see_hidden[] = {{MAELYS_CLI_GUIDE_SEE_COMMAND("secret")}};
+    static const maelys_cli_guide_block_t see_undeclared[] = {{MAELYS_CLI_GUIDE_SEE_COMMAND("nope")}};
+    static const maelys_cli_guide_section_t bad_id[] = {{MAELYS_CLI_GUIDE_SECTION("Picks", "T", one)}};
+    static const maelys_cli_guide_section_t twice[] = {
+        {MAELYS_CLI_GUIDE_SECTION("a", "T", one)}, {MAELYS_CLI_GUIDE_SECTION("a", "U", one)}};
+    static const maelys_cli_guide_section_t no_title[] = {{MAELYS_CLI_GUIDE_SECTION("a", "", one)}};
+    static const maelys_cli_guide_section_t no_block[] = {{.id = "a", .title = "T"}};
+#define SECTION_OF(blocks_) {{MAELYS_CLI_GUIDE_SECTION("a", "T", blocks_)}}
+    static const maelys_cli_guide_section_t with_no_kind[] = SECTION_OF(no_kind);
+    static const maelys_cli_guide_section_t with_lacks[] = SECTION_OF(lacks);
+    static const maelys_cli_guide_section_t with_extra[] = SECTION_OF(extra);
+    static const maelys_cli_guide_section_t with_see_both[] = SECTION_OF(see_both);
+    static const maelys_cli_guide_section_t with_see_none[] = SECTION_OF(see_none);
+    static const maelys_cli_guide_section_t with_see_unknown[] = SECTION_OF(see_unknown);
+    static const maelys_cli_guide_section_t with_see_hidden[] = SECTION_OF(see_hidden);
+    static const maelys_cli_guide_section_t with_see_undeclared[] = SECTION_OF(see_undeclared);
+#undef SECTION_OF
+    static const char *const no_option[] = {NULL};
+    static const char *const unknown_option[] = {"nope", NULL};
+    static const char *const hidden_option[] = {"trace", NULL};
+    static const char *const repeated_option[] = {"as", "as", NULL};
+    static const char *const first_group[] = {"as", NULL};
+    static const maelys_cli_guide_group_t group_empty[] = {{MAELYS_CLI_GUIDE_GROUP("G", no_option)}};
+    static const maelys_cli_guide_group_t group_unknown[] = {{MAELYS_CLI_GUIDE_GROUP("G", unknown_option)}};
+    static const maelys_cli_guide_group_t group_hidden[] = {{MAELYS_CLI_GUIDE_GROUP("G", hidden_option)}};
+    static const maelys_cli_guide_group_t group_repeated[] = {{MAELYS_CLI_GUIDE_GROUP("G", repeated_option)}};
+    static const maelys_cli_guide_group_t group_untitled[] = {{MAELYS_CLI_GUIDE_GROUP("", first_group)}};
+    static const maelys_cli_guide_group_t group_two[] = {
+        {MAELYS_CLI_GUIDE_GROUP("G", first_group)}, {MAELYS_CLI_GUIDE_GROUP("H", first_group)}};
+#define NOTES_OF(groups_) {{MAELYS_CLI_GUIDE_COMMAND("pick"), MAELYS_CLI_GUIDE_GROUPS(groups_)}}
+    static const maelys_cli_guide_command_t notes_empty[] = NOTES_OF(group_empty);
+    static const maelys_cli_guide_command_t notes_unknown[] = NOTES_OF(group_unknown);
+    static const maelys_cli_guide_command_t notes_hidden[] = NOTES_OF(group_hidden);
+    static const maelys_cli_guide_command_t notes_repeated[] = NOTES_OF(group_repeated);
+    static const maelys_cli_guide_command_t notes_untitled[] = NOTES_OF(group_untitled);
+    static const maelys_cli_guide_command_t notes_two[] = NOTES_OF(group_two);
+#undef NOTES_OF
+    static const maelys_cli_guide_command_t notes_nothing[] = {{MAELYS_CLI_GUIDE_COMMAND("pick")}};
+    static const maelys_cli_guide_command_t notes_undeclared[] = {
+        {MAELYS_CLI_GUIDE_COMMAND("nope"), .usage = fine}};
+    static const maelys_cli_guide_command_t notes_secret[] = {
+        {MAELYS_CLI_GUIDE_COMMAND("secret"), .usage = fine}};
+    static const maelys_cli_guide_command_t notes_twice[] = {
+        {MAELYS_CLI_GUIDE_COMMAND("pick"), .usage = fine},
+        {MAELYS_CLI_GUIDE_COMMAND("pick"), .usage = fine}};
+    static const maelys_cli_guide_command_t notes_bad_usage[] = {
+        {MAELYS_CLI_GUIDE_COMMAND("pick"), .usage = open_literal}};
+    static const maelys_cli_translation_t loses_literal[] = {
+        {"Prog picks a shell. Run `prog pick <SHELL>`.", "Prog choisit un shell. Lancez `prog <SHELL>`."}};
+    static const maelys_cli_translation_t loses_parameter[] = {
+        {"Prog picks a shell. Run `prog pick <SHELL>`.", "Prog choisit un shell."}};
+    static const maelys_cli_translation_t breaks_marks[] = {
+        {"Prog picks a shell. Run `prog pick <SHELL>`.", "Lancez `prog pick <SHELL>."}};
+    static const maelys_cli_language_t table_loses_literal[] = {{"fr", loses_literal, 1u}};
+    static const maelys_cli_language_t table_loses_parameter[] = {{"fr", loses_parameter, 1u}};
+    static const maelys_cli_language_t table_breaks_marks[] = {{"fr", breaks_marks, 1u}};
+    struct {
+        maelys_cli_guide_t guide;
+        const maelys_cli_language_t *languages;
+        const char *detail;
+    } cases[] = {
+        {{0}, NULL, "guide is empty"},
+        {{.description = no_paragraph}, NULL, "guide is empty"},
+        {{.description = open_literal}, NULL, "description[0] opens a literal with a backtick that does not close"},
+        {{.description = open_parameter}, NULL, "description[0] opens a parameter with '<' that does not close"},
+        {{.description = open_term}, NULL, "description[0] opens a term with '*' that does not close"},
+        {{.description = nested}, NULL, "description[0] holds a mark inside a mark"},
+        {{.description = empty_mark}, NULL, "description[0] holds an empty mark"},
+        {{.description = trailing}, NULL, "description[0] ends with a backslash"},
+        {{.description = control}, NULL, "description[0] is empty or holds a control character"},
+        {{.description = empty_text}, NULL, "description[0] is empty or holds a control character"},
+        {{.start = both, .start_count = 1u}, NULL, "start[0] shows an example and a literal"},
+        {{.start = no_text, .start_count = 1u}, NULL, "start[0].text is empty"},
+        {{.start = bad_reference, .start_count = 1u}, NULL, "start[0].example 'pick' is not COMMAND_ID#KEY"},
+        {{.start = unknown_command, .start_count = 1u}, NULL, "'nope#first' names a command the catalog does not declare"},
+        {{.start = hidden_command, .start_count = 1u}, NULL, "'secret#first' names a hidden command"},
+        {{.start = unknown_key, .start_count = 1u}, NULL, "'pick#third' names a key its command gives to no example"},
+        {{.start = no_role, .start_count = 1u}, NULL, "start[0].literal has no role"},
+        {{.start = file_without_title, .start_count = 1u}, NULL, "is a file without the path that is its title"},
+        {{.start = titled_output, .start_count = 1u}, NULL, "has a title, which a file alone takes"},
+        {{.start = bad_language, .start_count = 1u}, NULL, "has a language that is not [a-z][a-z0-9+-]*"},
+        {{.start = literal_control, .start_count = 1u}, NULL, "has a text that is empty or holds a control character"},
+        {{.start = NULL, .start_count = 1u}, NULL, "counts entries it does not declare"},
+        {{.sections = bad_id, .section_count = 1u}, NULL, "sections[0] has an id that is not [a-z][a-z0-9-]*"},
+        {{.sections = twice, .section_count = 2u}, NULL, "sections[a] is declared twice"},
+        {{.sections = no_title, .section_count = 1u}, NULL, "sections[a].title is empty"},
+        {{.sections = no_block, .section_count = 1u}, NULL, "sections[a] has no block"},
+        {{.sections = with_no_kind, .section_count = 1u}, NULL, "sections[a].blocks[0] has no kind"},
+        {{.sections = with_lacks, .section_count = 1u}, NULL, "blocks[0] lacks a member its kind requires"},
+        {{.sections = with_extra, .section_count = 1u}, NULL, "blocks[0] has a member its kind does not take"},
+        {{.sections = with_see_both, .section_count = 1u}, NULL, "points to a section or to a command, one of the two"},
+        {{.sections = with_see_none, .section_count = 1u}, NULL, "points to a section or to a command, one of the two"},
+        {{.sections = with_see_unknown, .section_count = 1u}, NULL, "points to the section 'nowhere', which the guide does not declare"},
+        {{.sections = with_see_hidden, .section_count = 1u}, NULL, "points to the command 'secret', which is hidden"},
+        {{.sections = with_see_undeclared, .section_count = 1u}, NULL, "points to the command 'nope', which the catalog does not declare"},
+        {{.commands = notes_nothing, .command_count = 1u}, NULL, "commands[pick] says nothing"},
+        {{.commands = notes_undeclared, .command_count = 1u}, NULL, "names the command 'nope', which the catalog does not declare"},
+        {{.commands = notes_secret, .command_count = 1u}, NULL, "names the command 'secret', which is hidden"},
+        {{.commands = notes_twice, .command_count = 2u}, NULL, "commands[pick] is declared twice"},
+        {{.commands = notes_bad_usage, .command_count = 1u}, NULL, "commands[pick].usage[0] opens a literal"},
+        {{.commands = notes_empty, .command_count = 1u}, NULL, "commands[pick].groups[0] names no option"},
+        {{.commands = notes_unknown, .command_count = 1u}, NULL, "names the option --nope, which the command does not declare"},
+        {{.commands = notes_hidden, .command_count = 1u}, NULL, "names the option --trace, which is hidden"},
+        {{.commands = notes_repeated, .command_count = 1u}, NULL, "names the option --as, which a group already holds"},
+        {{.commands = notes_two, .command_count = 1u}, NULL, "commands[pick].groups[1] names the option --as, which a group already holds"},
+        {{.commands = notes_untitled, .command_count = 1u}, NULL, "commands[pick].groups[0].title is empty"},
+        {{.description = translated}, table_loses_literal, "without the literals and the parameters of its source"},
+        {{.description = translated}, table_loses_parameter, "without the literals and the parameters of its source"},
+        {{.description = translated}, table_breaks_marks, "translates the guide text description[0] into one that opens a literal"},
+    };
+    for (size_t i = 0u; i < sizeof(cases) / sizeof(cases[0]); ++i) {
+        maelys_cli_app_t broken = guide_app;
+        broken.user_guide = &cases[i].guide;
+        broken.languages = cases[i].languages;
+        broken.language_count = cases[i].languages ? 1u : 0u;
+        run_result_t result = RUN_IN(&broken, "pick", "bash");
+        int refused = result.code == 1 && !result.out[0] && strstr(result.err, "[UNEXPECTED]") &&
+            strstr(result.err, cases[i].detail);
+        if (!refused) (void)fprintf(stderr, "case %zu (%s): %s\n", i, cases[i].detail, result.err);
+        release(&result);
+        CHECK(refused);
+    }
+    /* A key of an example is a name, once in its command. */
+    {
+        static const maelys_cli_example_t bad_key[] = {
+            {MAELYS_CLI_EXAMPLE("pick bash", "Pick bash."), .key = "First"}};
+        static const maelys_cli_example_t same_key[] = {
+            {MAELYS_CLI_EXAMPLE("pick bash", "Pick bash."), .key = "one"},
+            {MAELYS_CLI_EXAMPLE("pick zsh", "Pick zsh."), .key = "one"}};
+        struct { const maelys_cli_example_t *examples; size_t count; const char *detail; } keys[] = {
+            {bad_key, 1u, "has an example whose key 'First' is not [a-z][a-z0-9-]*"},
+            {same_key, 2u, "has two examples with the key 'one'"},
+        };
+        for (size_t i = 0u; i < sizeof(keys) / sizeof(keys[0]); ++i) {
+            maelys_cli_command_t keyed[1] = {guide_commands[0]};
+            keyed[0].examples = keys[i].examples;
+            keyed[0].example_count = keys[i].count;
+            maelys_cli_app_t broken = guide_app;
+            broken.user_guide = NULL;
+            broken.commands = keyed;
+            broken.command_count = 1u;
+            run_result_t result = RUN_IN(&broken, "pick", "bash");
+            int refused = result.code == 1 && strstr(result.err, keys[i].detail);
+            if (!refused) (void)fprintf(stderr, "key case %zu: %s\n", i, result.err);
+            release(&result);
+            CHECK(refused);
+        }
+    }
+    return 1;
+}
+
 static int test_callable_parent_completion(void) {
     static const char *const modes[] = {"summaries", "all", NULL};
     static const maelys_cli_operand_t operands[] = {
@@ -2452,6 +2783,8 @@ int main(void) {
     RUN(test_languages);
     RUN(test_help_values_and_streams);
     RUN(test_invalid_languages);
+    RUN(test_user_guide);
+    RUN(test_invalid_user_guide);
     RUN(test_canonical_language);
     return failures ? 1 : 0;
 }

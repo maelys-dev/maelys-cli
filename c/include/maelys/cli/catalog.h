@@ -188,12 +188,196 @@ typedef struct maelys_cli_command {
 typedef struct maelys_cli_example {
     const char *words;
     const char *summary;
+    /* Optional name of this example among those of its command, by which a
+     * user guide refers to it (`COMMAND_ID#KEY`): `[a-z][a-z0-9-]*`, unique
+     * in the command. NULL for an example no guide names. */
+    const char *key;
 } maelys_cli_example_t;
 
 #define MAELYS_CLI_EXAMPLE(words_, summary_) \
     .words = (words_), .summary = (summary_)
 #define MAELYS_CLI_EXAMPLES(array) \
     .examples = (array), .example_count = MAELYS_CLI_COUNT(array)
+
+/*
+ * The user guide of a program (docs/user-guide.md): how the program is
+ * used, declared once and rendered by the help, the manual page and the MDX
+ * page. Everything is optional and zero means absent; a guide that declares
+ * nothing is refused. The guide is data of the catalog: read where it is
+ * declared, never copied, never freed, and it lives as long as the
+ * application does. No text of it is ever cut.
+ *
+ * Its prose -- a paragraph, the text of a step, a result -- may carry three
+ * marks, and only these texts are read for them: `literal` between
+ * backticks, <PARAMETER> between angle brackets, *term* between asterisks.
+ * A backslash keeps the next character as it is. A mark closes in the text
+ * that opened it and holds no other mark. A translation carries the
+ * literals and the parameters of its source, each as many times.
+ *
+ *   static const maelys_cli_guide_block_t plans[] = {
+ *       {MAELYS_CLI_GUIDE_DEFINITION("plan", "What a command would change.")},
+ *       {MAELYS_CLI_GUIDE_EXAMPLE("note.write#plan")},
+ *       {MAELYS_CLI_GUIDE_OUTPUT("Plan only; add --apply to write.\n")},
+ *       {MAELYS_CLI_GUIDE_SEE_COMMAND("note.write")},
+ *   };
+ *   static const maelys_cli_guide_section_t sections[] = {
+ *       {MAELYS_CLI_GUIDE_SECTION("plans", "Plans and applications", plans)},
+ *   };
+ *   static const maelys_cli_guide_step_t start[] = {
+ *       {MAELYS_CLI_GUIDE_STEP("Greet someone."), .example = "greet#first",
+ *        .result = "It prints `Hello, Ada!`."},
+ *   };
+ *   static const char *const description[] = {"What the program is for.", NULL};
+ *   static const maelys_cli_guide_t guide = {
+ *       .description = description,
+ *       MAELYS_CLI_GUIDE_START(start), MAELYS_CLI_GUIDE_SECTIONS(sections),
+ *   };
+ *   ... .user_guide = &guide in maelys_cli_app_t.
+ */
+
+/* What a literal block shows: the content of a file, what is typed into
+ * another program than this one, or what the program prints. A line of the
+ * product itself is never a literal: it is an example of the catalog. */
+typedef enum maelys_cli_guide_role {
+    MAELYS_CLI_GUIDE_ROLE_NONE = 0,
+    MAELYS_CLI_GUIDE_ROLE_FILE,
+    MAELYS_CLI_GUIDE_ROLE_INPUT,
+    MAELYS_CLI_GUIDE_ROLE_OUTPUT
+} maelys_cli_guide_role_t;
+
+/* Text shown as written, never run, never translated, its lines kept. */
+typedef struct maelys_cli_guide_literal {
+    maelys_cli_guide_role_t role;
+    const char *text;       /* the lines, separated by newlines */
+    const char *language;   /* optional hint for a code fence: ini, sh, json */
+    const char *title;      /* FILE: its path; NULL for the two others */
+} maelys_cli_guide_literal_t;
+
+#define MAELYS_CLI_GUIDE_LITERAL_FILE(title_, language_, text_) \
+    .role = MAELYS_CLI_GUIDE_ROLE_FILE, .title = (title_), \
+    .language = (language_), .text = (text_)
+#define MAELYS_CLI_GUIDE_LITERAL_INPUT(language_, text_) \
+    .role = MAELYS_CLI_GUIDE_ROLE_INPUT, .language = (language_), .text = (text_)
+#define MAELYS_CLI_GUIDE_LITERAL_OUTPUT(text_) \
+    .role = MAELYS_CLI_GUIDE_ROLE_OUTPUT, .text = (text_)
+
+/* One step of the start: what to do, then either an example of the
+ * catalog, by `COMMAND_ID#KEY`, or a literal, then what the reader sees
+ * when it worked. */
+typedef struct maelys_cli_guide_step {
+    const char *text;
+    const char *example;
+    maelys_cli_guide_literal_t literal;
+    const char *result;
+} maelys_cli_guide_step_t;
+
+#define MAELYS_CLI_GUIDE_STEP(text_) .text = (text_)
+
+typedef enum maelys_cli_guide_block_kind {
+    MAELYS_CLI_GUIDE_BLOCK_NONE = 0,
+    MAELYS_CLI_GUIDE_BLOCK_PARAGRAPH,   /* text */
+    MAELYS_CLI_GUIDE_BLOCK_DEFINITION,  /* term, text */
+    MAELYS_CLI_GUIDE_BLOCK_KEYS,        /* keys, text */
+    MAELYS_CLI_GUIDE_BLOCK_EXAMPLE,     /* example, optional result */
+    MAELYS_CLI_GUIDE_BLOCK_LITERAL,     /* literal */
+    MAELYS_CLI_GUIDE_BLOCK_SEE          /* section or command */
+} maelys_cli_guide_block_kind_t;
+
+/* One block of a section. A member its kind does not take stays zero. */
+typedef struct maelys_cli_guide_block {
+    maelys_cli_guide_block_kind_t kind;
+    const char *text;
+    const char *term;       /* DEFINITION: the term, as written */
+    const char *keys;       /* KEYS: the shortcut, literal */
+    const char *example;    /* EXAMPLE: COMMAND_ID#KEY */
+    const char *result;     /* EXAMPLE: what the reader sees */
+    maelys_cli_guide_literal_t literal;
+    const char *section;    /* SEE: the id of a section of this guide */
+    const char *command;    /* SEE: the identifier of a command */
+} maelys_cli_guide_block_t;
+
+#define MAELYS_CLI_GUIDE_PARAGRAPH(text_) \
+    .kind = MAELYS_CLI_GUIDE_BLOCK_PARAGRAPH, .text = (text_)
+#define MAELYS_CLI_GUIDE_DEFINITION(term_, text_) \
+    .kind = MAELYS_CLI_GUIDE_BLOCK_DEFINITION, .term = (term_), .text = (text_)
+#define MAELYS_CLI_GUIDE_KEYS(keys_, text_) \
+    .kind = MAELYS_CLI_GUIDE_BLOCK_KEYS, .keys = (keys_), .text = (text_)
+/* Add .result after it for what the reader sees. */
+#define MAELYS_CLI_GUIDE_EXAMPLE(example_) \
+    .kind = MAELYS_CLI_GUIDE_BLOCK_EXAMPLE, .example = (example_)
+#define MAELYS_CLI_GUIDE_FILE(title_, language_, text_) \
+    .kind = MAELYS_CLI_GUIDE_BLOCK_LITERAL, \
+    .literal = {MAELYS_CLI_GUIDE_LITERAL_FILE(title_, language_, text_)}
+#define MAELYS_CLI_GUIDE_INPUT(language_, text_) \
+    .kind = MAELYS_CLI_GUIDE_BLOCK_LITERAL, \
+    .literal = {MAELYS_CLI_GUIDE_LITERAL_INPUT(language_, text_)}
+#define MAELYS_CLI_GUIDE_OUTPUT(text_) \
+    .kind = MAELYS_CLI_GUIDE_BLOCK_LITERAL, \
+    .literal = {MAELYS_CLI_GUIDE_LITERAL_OUTPUT(text_)}
+#define MAELYS_CLI_GUIDE_SEE_SECTION(id_) \
+    .kind = MAELYS_CLI_GUIDE_BLOCK_SEE, .section = (id_)
+#define MAELYS_CLI_GUIDE_SEE_COMMAND(id_) \
+    .kind = MAELYS_CLI_GUIDE_BLOCK_SEE, .command = (id_)
+
+/* A chapter of the product: `id` is `[a-z][a-z0-9-]*`, unique in the guide
+ * and never translated, since references and anchors are made of it;
+ * `title` is the product's words. */
+typedef struct maelys_cli_guide_section {
+    const char *id;
+    const char *title;
+    const maelys_cli_guide_block_t *blocks;
+    size_t block_count;
+} maelys_cli_guide_section_t;
+
+#define MAELYS_CLI_GUIDE_SECTION(id_, title_, blocks_) \
+    .id = (id_), .title = (title_), .blocks = (blocks_), \
+    .block_count = MAELYS_CLI_COUNT(blocks_)
+
+/* Options of one command under a title of the product's, for the help to
+ * order them by task. `options` is a NULL-terminated array of option names
+ * without their dashes. This only orders the help: it is unrelated to
+ * `.group` of an option, a constraint of the parser, which never reads a
+ * guide. */
+typedef struct maelys_cli_guide_group {
+    const char *title;
+    const char *const *options;
+} maelys_cli_guide_group_t;
+
+#define MAELYS_CLI_GUIDE_GROUP(title_, options_) \
+    .title = (title_), .options = (options_)
+
+/* What the guide adds to one command, named by its identifier: `usage`, a
+ * NULL-terminated array of paragraphs shown after its purpose, and its
+ * options by group. An option in no group stays shown, after the groups. */
+typedef struct maelys_cli_guide_command {
+    const char *command;
+    const char *const *usage;
+    const maelys_cli_guide_group_t *groups;
+    size_t group_count;
+} maelys_cli_guide_command_t;
+
+#define MAELYS_CLI_GUIDE_COMMAND(command_) .command = (command_)
+#define MAELYS_CLI_GUIDE_GROUPS(array) \
+    .groups = (array), .group_count = MAELYS_CLI_COUNT(array)
+
+typedef struct maelys_cli_guide {
+    /* NULL-terminated paragraphs. The first stands alone: the help of the
+     * program shows it by itself. */
+    const char *const *description;
+    const maelys_cli_guide_step_t *start;
+    size_t start_count;
+    const maelys_cli_guide_section_t *sections;
+    size_t section_count;
+    const maelys_cli_guide_command_t *commands;
+    size_t command_count;
+} maelys_cli_guide_t;
+
+#define MAELYS_CLI_GUIDE_START(array) \
+    .start = (array), .start_count = MAELYS_CLI_COUNT(array)
+#define MAELYS_CLI_GUIDE_SECTIONS(array) \
+    .sections = (array), .section_count = MAELYS_CLI_COUNT(array)
+#define MAELYS_CLI_GUIDE_COMMANDS(array) \
+    .commands = (array), .command_count = MAELYS_CLI_COUNT(array)
 
 /* Upper bound of a derived synopsis; the catalog validation names the
  * command whose synopsis would exceed it. */
