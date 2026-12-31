@@ -2,6 +2,23 @@
 
 ## Unreleased
 
+- A program may declare a user guide: how it is used, for the people who
+  use it, written once in its catalog (`docs/user-guide.md`). C:
+  `.user_guide` of `maelys_cli_app_t`, a `maelys_cli_guide_t` filled with
+  the `MAELYS_CLI_GUIDE_*` macros; Python: `user_guide=` of `Program`;
+  Node: `userGuide` of the program options. A guide holds a description,
+  the steps of a start, the product's sections and its notes on commands.
+  Its prose may carry three marks: `` `literal` ``, `<PARAMETER>` and
+  `*term*`. An example gains a key (`.key`, `key=`, the third argument of
+  `example()`), by which a guide names it as `COMMAND_ID#KEY`. The catalog
+  validation refuses a guide that breaks a rule, naming the member, with
+  the same sentence in the three runtimes. The catalog form of `describe`
+  carries the guide as the extension member `x-maelys-guide`, with
+  `version: 1`, and the key of an example as `x-maelys-key`; no standard
+  member moves, and a program that declares no guide writes what it wrote.
+  **The help, the manual page and the MDX page do not render the guide
+  yet.**
+
 - The Node help is the help C and Python write, section for section and
   line for line: the program, its version and its summary on the first
   line, USAGE, the sentence of the default command, COMMANDS with the

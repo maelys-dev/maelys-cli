@@ -1,10 +1,10 @@
 # The user guide of a program
 
-Status: **draft contract, version 1, nothing implemented.** It says what a
-product declares, what `describe` carries, what is refused, and what the
-three renderings show. It is written before the code so that the form can
-be corrected while it costs nothing. The decisions still open are listed at
-the end.
+Status: **version 1, declared and carried; not rendered yet.** The three
+runtimes accept the declaration below, refuse a guide that breaks a rule
+and write it in `describe`. The help, the manual page and the MDX page do
+not read it yet: "Where each part is shown" says what they will write, and
+the decisions still open are listed at the end.
 
 ## Purpose
 
@@ -36,6 +36,77 @@ the program, the other for the agents that drive it.
 
 `summary` stays the line under the program's name and `agent_guidance`
 stays what it is. The guide is a third thing and replaces neither.
+
+## Declaring a guide
+
+In Python and in Node the declaration is the object `describe` carries,
+without its `version`: the JSON under "Transport" is a guide as a Python or
+a JavaScript program writes it. An example gets its key from the third
+argument of `example()`.
+
+```python
+PROGRAM = cli.Program("prog", "Prog", "1.0.0", [
+    cli.read("pick", "pick", "Pick a shell.", pick,
+             examples=[cli.example("pick bash", "Pick bash.", key="first")]),
+], user_guide={
+    "description": ["Prog picks a shell."],
+    "start": [{"text": "Pick one.", "example": "pick#first", "result": "It prints `bash`."}],
+})
+```
+
+```js
+const program = new cli.Program('prog', 'Prog', '1.0.0', [
+  cli.read('pick', 'pick', 'Pick a shell.', pick, { examples: [cli.example('pick bash', 'Pick bash.', 'first')] }),
+], { userGuide: {
+  description: ['Prog picks a shell.'],
+  start: [{ text: 'Pick one.', example: 'pick#first', result: 'It prints `bash`.' }],
+} });
+```
+
+In C the same members are structures, filled with the `MAELYS_CLI_GUIDE_*`
+macros of `catalog.h`; a list of texts is a `NULL`-terminated array and an
+option is named without its dashes, as everywhere in a C catalog.
+
+```c
+static const maelys_cli_example_t pick_examples[] = {
+    {MAELYS_CLI_EXAMPLE("pick bash", "Pick bash."), .key = "first"},
+};
+static const char *const description[] = {"Prog picks a shell.", NULL};
+static const maelys_cli_guide_step_t start[] = {
+    {MAELYS_CLI_GUIDE_STEP("Pick one."), .example = "pick#first",
+     .result = "It prints `bash`."},
+};
+static const maelys_cli_guide_t guide = {
+    .description = description, MAELYS_CLI_GUIDE_START(start),
+};
+static const maelys_cli_app_t app = {
+    /* ... */ .user_guide = &guide,
+};
+```
+
+| Member | C |
+| --- | --- |
+| a step | `MAELYS_CLI_GUIDE_STEP(text)`, then `.example`, `.literal`, `.result` |
+| a section | `MAELYS_CLI_GUIDE_SECTION(id, title, blocks)` |
+| a paragraph | `MAELYS_CLI_GUIDE_PARAGRAPH(text)` |
+| a definition | `MAELYS_CLI_GUIDE_DEFINITION(term, text)` |
+| a shortcut | `MAELYS_CLI_GUIDE_KEYS(keys, text)` |
+| an example | `MAELYS_CLI_GUIDE_EXAMPLE(reference)`, then `.result` |
+| a file | `MAELYS_CLI_GUIDE_FILE(title, language, text)` |
+| an input | `MAELYS_CLI_GUIDE_INPUT(language, text)` |
+| an output | `MAELYS_CLI_GUIDE_OUTPUT(text)` |
+| a pointer | `MAELYS_CLI_GUIDE_SEE_SECTION(id)`, `MAELYS_CLI_GUIDE_SEE_COMMAND(id)` |
+| a literal in a step | `.literal = {MAELYS_CLI_GUIDE_LITERAL_FILE(title, language, text)}`, `_INPUT(language, text)`, `_OUTPUT(text)` |
+| a command's notes | `MAELYS_CLI_GUIDE_COMMAND(id)`, then `.usage`, `MAELYS_CLI_GUIDE_GROUPS(groups)` |
+| a group | `MAELYS_CLI_GUIDE_GROUP(title, options)` |
+| the guide | `.description`, `MAELYS_CLI_GUIDE_START(steps)`, `MAELYS_CLI_GUIDE_SECTIONS(sections)`, `MAELYS_CLI_GUIDE_COMMANDS(commands)` |
+
+A guide that breaks a rule stops the program before it runs anything: in C
+the catalog validation answers `UNEXPECTED` at startup, in Python
+`Program(...)` raises `ValueError` and in Node `new Program(...)` throws
+`TypeError`, the three with the same sentence, which names the member
+(`Catalog guide start[1].example 'pick#third' names a key its command
+gives to no example.`).
 
 ## What a guide holds
 
@@ -139,6 +210,8 @@ them, so that nothing existing changes.
   literals and the same parameters as its source, each as many times: the
   catalog validation checks it as it checks the conversions of a template.
   A term is translated freely.
+- A text that a table translates obeys the rule of every translated text:
+  a `%` in it is read as a conversion, so a lone `%` there is refused.
 
 The terminal shows no mark and adds no decoration it cannot remove:
 `data.text` of `help --format json` is the same text without color.
@@ -207,16 +280,23 @@ and the message names the member at fault. The manual generator applies
 the same rules to a catalog it reads from a file. Refused:
 
 - a guide with no member, a section with no block, a group with no option,
-  a text that is empty;
+  notes on a command that give neither usage nor group, a text that is
+  empty;
 - two sections with the same `id`, an `id` or a key that is not
   `[a-z][a-z0-9-]*`, two examples of a command with the same key;
 - a reference to a command that is not declared or is hidden, to an example
   key the command does not have, to a section that does not exist;
 - a command named twice under `commands`; an option named in two groups, or
   that the command does not declare, or that is hidden;
+- a block without a `kind`, or that lacks a member its kind requires, or
+  has a member its kind does not take; a `see` that points to both a
+  section and a command, or to neither;
 - a step with both `example` and `literal`; a literal without a `role`, or
-  with a `role` other than the three; a `file` without a `title`;
-- a mark that does not close, a mark inside a mark;
+  with a `role` other than the three; a `file` without a `title`, a
+  `title` on anything but a file; a `language` that is not
+  `[a-z][a-z0-9+-]*`;
+- a mark that does not close, a mark inside a mark, an empty mark, a
+  backslash at the end of a text;
 - a translation that does not carry the literals and parameters of its
   source;
 - a control character in any text but the newlines of a `literal`.
@@ -341,11 +421,11 @@ NAME and SYNOPSIS are unchanged. With a guide:
    line to SYNTAX, what concerns agents to NOTES.
 2. GETTING STARTED holds the steps.
 3. The product's sections follow, in the product's order.
-4. SYNTAX, COMMANDS, GLOBAL OPTIONS, EXIT STATUS, ENVIRONMENT, NOTES and
-   SEE ALSO close the page, in that order. Under COMMANDS a command shows
-   its `usage`, its options by group and its own examples. EXAMPLES, which
-   listed every example of the program, is no longer written: no section is
-   ever empty and no example is listed twice in the reference.
+4. SYNTAX, COMMANDS, GLOBAL OPTIONS, EXAMPLES, EXIT STATUS, ENVIRONMENT,
+   NOTES and SEE ALSO close the page, in that order. Under COMMANDS a
+   command shows its `usage` and its options by group. EXAMPLES stays what
+   it is: every example of the program, as a reader of manual pages expects
+   to find them. No section is ever empty.
 
 Literals are bold, parameters italic, definitions and shortcuts are tagged
 paragraphs, a line to copy is never filled or hyphenated, and a text that
@@ -419,17 +499,21 @@ See [`maelys-hello note write`](#command-note-write).
 No program is added to prove the guide. It is declared where the three
 runtimes already meet:
 
-- `maelys-hello`, which C, Python and Node already share and the checks
-  already compare, declares the guide above: it is the example a product
-  copies, and what the expected renderings of this page are taken from.
-- The test catalogs that exist (`default_surface`, `catalog_surface`, the
-  completion surface, the language tests) carry the cases `maelys-hello`
-  has no use for: a default command, a French canonical catalog with an
-  English table, a shortcut, a file to edit, a hidden and an unavailable
-  command, every refusal.
+- The default fixture (`c/tests/default_surface.c`,
+  `python/tests/default_surface.py`, `typescript/tests/surface.mjs`)
+  declares one guide with every kind of block, word for word in the three
+  languages, with a French table. `make typescript-parity-check` compares
+  what `describe` says of it in C, Python and Node, and the conformance kit
+  and the schema of `describe` run on the three results.
+- Each runtime tests the same accepted guide and the same refusals, with
+  the same sentences: `c/tests/test_app.c`, `python/tests/test_maelys_cli.py`
+  and `typescript/tests/guide.test.mjs`.
+- `maelys-hello`, which C, Python and Node already share, will declare the
+  guide the expected renderings of this page are taken from, once the
+  renderings read a guide: it is the example a product copies.
 
-Nothing of a real product, its machines, its paths or its texts, is in
-either.
+Nothing of a real product, its machines, its paths or its texts, is in any
+of them.
 
 ## Decided
 
@@ -437,17 +521,21 @@ either.
   `x-maelys-guide` in `describe`.
 - **The three marks**: backticks for a literal, `<…>` for a parameter,
   `*…*` for a term being defined.
+- **EXAMPLES in the manual page** stays what it is, with or without a
+  guide: every example of the program, where a reader of manual pages
+  looks for them. The guide shows, besides, the examples its start and its
+  sections name, each with its result.
+- **Parity of what already exists**, in this work: the Node runtime writes
+  `x-maelys-translations`, without which the guide of a Node program would
+  be translated in its help and left in English in its manual page; and
+  Python and Node gain the text for agents that C declares as
+  `agent_guidance`.
 
 ## Open decisions
 
 1. **The help of a program with a guide.** Whether GETTING STARTED goes
    before USAGE, as above, which moves the list of commands down the
    screen.
-2. **EXAMPLES in the manual page.** Dropped when a guide is declared, as
-   above, or kept for the examples no section shows.
-3. **Proof of the MDX.** Compiling the page needs an MDX compiler, which
+2. **Proof of the MDX.** Compiling the page needs an MDX compiler, which
    the repository does not have: a pinned development dependency of the
    Node package, or that proof made where the site is built.
-4. **Parity of what already exists.** `agent_guidance` and
-   `x-maelys-guidance` exist in C only, and Node does not write
-   `x-maelys-translations`: brought to parity in this work, or left as is.

@@ -26,7 +26,13 @@ process.exitCode = await program.main();
 
 `Program` validates one catalog before a handler runs. `ProgramOptions`
 declares the guide, default command, canonical language, translation
-tables and product text renderers. `main(argv)` returns a promise of the
+tables and product text renderers. Its `userGuide` declares how the
+program is used, for the people who use it: the object the catalog form of
+`describe` carries as `x-maelys-guide`, without its `version`, whose
+members, marks and refusals `docs/user-guide.md` gives. A guide that breaks
+a rule makes `new Program(...)` throw `TypeError` with the message of the C
+catalog validation; the checked guide is `program.userGuide`. `guide` stays
+the line under the program's name. `main(argv)` returns a promise of the
 exit code; use `process.exitCode` so buffered output drains.
 `parse(argv)` validates without running a handler. `commandById`,
 `resolve`, `family` and `complete` read that catalog.
@@ -64,7 +70,8 @@ choices, then the next words of those patterns, each once.
 | `operand` | Required, optional or final variadic operand |
 | `argument` | Value kind, choices, bounds, width, algorithms or pattern |
 | `constraint` | Requires, at-most-one or exactly-one rule |
-| `example` | Invocation validated at catalog construction, never executed there |
+| `example` | Invocation validated at catalog construction, never executed there; its third argument is the key a user guide names it by (`COMMAND_ID#KEY`) |
+| `UserGuide`, `GuideStep`, `GuideSection`, `GuideBlock`, `GuideLiteral`, `GuideCommand`, `GuideGroup` | The types of `ProgramOptions.userGuide` and of its members |
 | `Command`, `CommandOptions` | Command descriptor and declaration options |
 | `Option`, `Operand`, `Value`, `ValueKind` | Typed input declarations |
 | `Handler`, `Result` | Handler receives Invocation and returns data/exitCode, synchronously or asynchronously |

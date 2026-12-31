@@ -461,7 +461,8 @@
         "words": [
           "records"
         ],
-        "summary": "List the records."
+        "summary": "List the records.",
+        "x-maelys-key": "all"
       },
       {
         "words": [

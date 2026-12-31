@@ -118,5 +118,22 @@ for words in [["--help"], ["help"], ["help", "show"], ["help", "list"], ["help",
             raise SystemExit("typescript-parity: the help of " + repr(words + language) + " differs between C and "
                              + ("Python", "Node")[differing - 1] + ": " + repr(lines))
         helps += 1
-print("typescript-parity: ok (" + str(count) + " three-runtime cases, " + str(helps) + " help texts, typed "
-      "declarations, absent/existing-file fingerprints)")
+
+# The user guide is one declaration for the three runtimes (docs/user-guide.md): the catalog form of describe
+# carries the same x-maelys-guide, and each example the key the guide names it by.
+guides = []
+for program in defaults:
+    data = run(program, ["describe"])[1]["data"]
+    keys = {command["id"]: [example.get("x-maelys-key") for example in command.get("examples", [])]
+            for command in data["commands"] if command["id"] in ("show", "list", "save", "watch")}
+    guides.append((data.get("x-maelys-guide"), keys))
+if guides[0][0] is None or guides[1:] != [guides[0]] * 2:
+    differing = next((index for index in (1, 2) if guides[index] != guides[0]), 0)
+    raise SystemExit("typescript-parity: x-maelys-guide or the keys of the examples differ between C and "
+                     + ("C itself, which declares none", "Python", "Node")[differing] + ": " + repr(guides[differing]))
+for program in defaults:
+    for words in (["describe", "--summary"], ["describe", "show"], ["describe", "--summary", "--prefix", "show"]):
+        if "x-maelys-guide" in run(program, words)[1]["data"]:
+            raise SystemExit("typescript-parity: " + repr(words) + " carries the guide, which the catalog form alone does")
+print("typescript-parity: ok (" + str(count) + " three-runtime cases, " + str(helps) + " help texts, one user "
+      "guide, typed declarations, absent/existing-file fingerprints)")

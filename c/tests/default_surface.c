@@ -95,15 +95,79 @@ static const maelys_cli_option_t save_options[] = {
     MAELYS_CLI_APPLY_OPTION,
 };
 
+/* Examples, each under a key the user guide below names it by. */
+static const maelys_cli_example_t show_examples[] = {
+    {MAELYS_CLI_EXAMPLE("show notes.txt", "Show a file."), .key = "file"},
+    {MAELYS_CLI_EXAMPLE("show notes.txt --label draft", "Show a file under a label."),
+     .key = "labelled"},
+};
+static const maelys_cli_example_t list_examples[] = {
+    {MAELYS_CLI_EXAMPLE("list --limit 3", "The first three entries.")},
+};
+static const maelys_cli_example_t save_examples[] = {
+    {MAELYS_CLI_EXAMPLE("save --content hello", "Plan the text: nothing is saved."), .key = "plan"},
+    {MAELYS_CLI_EXAMPLE("save --content hello --apply", "Save it."), .key = "apply"},
+};
+
 static const maelys_cli_command_t commands[] = {
     {MAELYS_CLI_READ("show", "show", "Show a file, the default command.", command_show),
-     MAELYS_CLI_OPERANDS(show_operands), MAELYS_CLI_OPTIONS(show_options)},
+     MAELYS_CLI_OPERANDS(show_operands), MAELYS_CLI_OPTIONS(show_options),
+     MAELYS_CLI_EXAMPLES(show_examples)},
     {MAELYS_CLI_READ("list", "list", "List the entries.", command_list),
-     MAELYS_CLI_OPTIONS(list_options)},
+     MAELYS_CLI_OPTIONS(list_options), MAELYS_CLI_EXAMPLES(list_examples)},
     {MAELYS_CLI_TRANSACTION("save", "save", "Save a text; plans by default.", command_save),
-     MAELYS_CLI_OPTIONS(save_options),
+     MAELYS_CLI_OPTIONS(save_options), MAELYS_CLI_EXAMPLES(save_examples),
      MAELYS_CLI_SCHEMA("{\"type\":\"object\",\"required\":[\"mode\",\"changed\"]}")},
     {MAELYS_CLI_STREAM("watch", "watch", "Watch the entries on stdout.", command_watch)},
+};
+
+/* A user guide with every kind of block (docs/user-guide.md), declared word
+ * for word as python/tests/default_surface.py and typescript/tests/surface.mjs
+ * declare it: scripts/typescript-parity-check.py compares what describe says
+ * of it in the three runtimes, and the conformance kit runs on the result. */
+static const char *const guide_description[] = {
+    "A line that names no command shows a file: `default-surface -- <FILE>`.",
+    "A *label* names what is shown.", NULL};
+static const maelys_cli_guide_step_t guide_start[] = {
+    {MAELYS_CLI_GUIDE_STEP("Show a file."), .example = "show#file",
+     .result = "Its label and its level are printed."},
+    {MAELYS_CLI_GUIDE_STEP("Plan a text."), .example = "save#plan",
+     .result = "Nothing is saved: `--apply` does it."},
+};
+static const maelys_cli_guide_block_t guide_labels[] = {
+    {MAELYS_CLI_GUIDE_DEFINITION("label", "A name for what is shown, written after `--label`.")},
+    {MAELYS_CLI_GUIDE_KEYS("q", "Quits.")},
+    {MAELYS_CLI_GUIDE_EXAMPLE("show#labelled"), .result = "The label is `draft`."},
+    {MAELYS_CLI_GUIDE_FILE("~/.config/default-surface/labels.conf", "ini",
+        "[label draft]\ncolor = blue\n")},
+    {MAELYS_CLI_GUIDE_INPUT("sh", "cat notes.txt\n")},
+    {MAELYS_CLI_GUIDE_OUTPUT("label: draft\n")},
+    {MAELYS_CLI_GUIDE_SEE_SECTION("saving")},
+    {MAELYS_CLI_GUIDE_SEE_COMMAND("save")},
+};
+static const maelys_cli_guide_block_t guide_saving[] = {
+    {MAELYS_CLI_GUIDE_PARAGRAPH("A text is planned first, then saved. 2 \\* 3 \\< 7.")},
+    {MAELYS_CLI_GUIDE_EXAMPLE("save#apply")},
+};
+static const maelys_cli_guide_section_t guide_sections[] = {
+    {MAELYS_CLI_GUIDE_SECTION("labels", "Labels", guide_labels)},
+    {MAELYS_CLI_GUIDE_SECTION("saving", "Saving", guide_saving)},
+};
+static const char *const guide_show_usage[] = {
+    "`--label` names what is shown; `--count` and `--level` shape it.", NULL};
+static const char *const guide_show_name[] = {"label", NULL};
+static const char *const guide_show_shape[] = {"count", "level", NULL};
+static const maelys_cli_guide_group_t guide_show_groups[] = {
+    {MAELYS_CLI_GUIDE_GROUP("Name", guide_show_name)},
+    {MAELYS_CLI_GUIDE_GROUP("Shape", guide_show_shape)},
+};
+static const maelys_cli_guide_command_t guide_commands[] = {
+    {MAELYS_CLI_GUIDE_COMMAND("show"), .usage = guide_show_usage,
+     MAELYS_CLI_GUIDE_GROUPS(guide_show_groups)},
+};
+static const maelys_cli_guide_t user_guide = {
+    .description = guide_description, MAELYS_CLI_GUIDE_START(guide_start),
+    MAELYS_CLI_GUIDE_SECTIONS(guide_sections), MAELYS_CLI_GUIDE_COMMANDS(guide_commands),
 };
 
 /* A palette for every role, so that c/tests/test_cli.sh holds the colored
@@ -138,6 +202,20 @@ static const maelys_cli_translation_t french[] = {
      "L'étiquette %s est réservée."},
     {"Choose a label that does not start with '!'.",
      "Choisissez une étiquette qui ne commence pas par '!'."},
+    {"A line that names no command shows a file: `default-surface -- <FILE>`.",
+     "Une ligne qui ne nomme aucune commande montre un fichier : `default-surface -- <FILE>`."},
+    {"A *label* names what is shown.",
+     "Une *étiquette* nomme ce qui est montré."},
+    {"Show a file.",
+     "Montrez un fichier."},
+    {"Nothing is saved: `--apply` does it.",
+     "Rien n'est enregistré : `--apply` le fait."},
+    {"Labels",
+     "Étiquettes"},
+    {"Show a file under a label.",
+     "Montrer un fichier sous une étiquette."},
+    {"Plan the text: nothing is saved.",
+     "Planifier le texte : rien n'est enregistré."},
 };
 static const maelys_cli_language_t languages[] = {
     {"fr", french, MAELYS_CLI_COUNT(french)},
@@ -154,6 +232,7 @@ static const maelys_cli_app_t default_app = {
     .help_palette = &palette,
     .languages = languages,
     .language_count = MAELYS_CLI_COUNT(languages),
+    .user_guide = &user_guide,
 };
 
 int main(int argc, char **argv) {

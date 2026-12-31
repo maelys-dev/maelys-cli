@@ -675,6 +675,14 @@ template is on no page: only a run shows it, so a product proves the
 translation of its failures with tests that bring each one about under
 `--lang`. The summary form and a single descriptor do not carry it.
 
+The same form carries the user guide of the program, when it declares one,
+as the extension member `x-maelys-guide`: how the program is used, for the
+people who use it, declared once (`.user_guide`, `user_guide=`,
+`userGuide`) for the help, the manual page and the MDX page to render.
+`docs/user-guide.md` gives its form, the marks its prose may carry and what
+the catalog validation refuses. An example a guide names carries its key
+as `x-maelys-key`, wherever the example is written.
+
 ## Rendering decisions
 
 `MAELYS_CLI_FORMAT=json|text` in the environment selects the default

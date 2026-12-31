@@ -137,7 +137,7 @@ static int reply_bound(maelys_cli_context_t *context) {
 /* Examples, with every form an option takes: `--name value`, `--name=value`
  * and a global option. */
 static const maelys_cli_example_t records_examples[] = {
-    {MAELYS_CLI_EXAMPLE("records", "List the records.")},
+    {MAELYS_CLI_EXAMPLE("records", "List the records."), .key = "all"},
     {MAELYS_CLI_EXAMPLE("records --format jsonl", "One JSON object per line.")},
     {MAELYS_CLI_EXAMPLE("records --format=json --compact", "One envelope, on one line.")},
 };
@@ -200,6 +200,47 @@ static const maelys_cli_command_t commands[] = {
      .unavailable_code = MAELYS_CLI_CODE_ACCESS_DENIED},
 };
 
+/* Every macro of a user guide (docs/user-guide.md), once: what describe
+ * writes of each is judged by the schema of the specification. */
+static const char *const guide_description[] = {"What the surface is for.", NULL};
+static const maelys_cli_guide_step_t guide_start[] = {
+    {MAELYS_CLI_GUIDE_STEP("List the records."), .example = "records#all",
+     .result = "Each record is a line."},
+    {MAELYS_CLI_GUIDE_STEP("Write the file."),
+     .literal = {MAELYS_CLI_GUIDE_LITERAL_FILE("~/.config/surface.conf", "ini", "[surface]\n")}},
+    {MAELYS_CLI_GUIDE_STEP("Ask another program."),
+     .literal = {MAELYS_CLI_GUIDE_LITERAL_INPUT("sh", "uname\n")}},
+    {MAELYS_CLI_GUIDE_STEP("Read the answer."),
+     .literal = {MAELYS_CLI_GUIDE_LITERAL_OUTPUT("ok\n")}},
+};
+static const maelys_cli_guide_block_t guide_blocks[] = {
+    {MAELYS_CLI_GUIDE_PARAGRAPH("A `literal`, a <PARAMETER> and a *term*.")},
+    {MAELYS_CLI_GUIDE_DEFINITION("surface", "Every declaration, once.")},
+    {MAELYS_CLI_GUIDE_KEYS("Ctrl+C", "Stops.")},
+    {MAELYS_CLI_GUIDE_EXAMPLE("records#all"), .result = "Each record is a line."},
+    {MAELYS_CLI_GUIDE_FILE("~/.config/surface.conf", "ini", "[surface]\n")},
+    {MAELYS_CLI_GUIDE_INPUT("sh", "uname\n")},
+    {MAELYS_CLI_GUIDE_OUTPUT("ok\n")},
+    {MAELYS_CLI_GUIDE_SEE_SECTION("surface")},
+    {MAELYS_CLI_GUIDE_SEE_COMMAND("records")},
+};
+static const maelys_cli_guide_section_t guide_sections[] = {
+    {MAELYS_CLI_GUIDE_SECTION("surface", "The surface", guide_blocks)},
+};
+static const char *const guide_usage[] = {"How `read` is used.", NULL};
+static const char *const guide_group_options[] = {"plain", "text", NULL};
+static const maelys_cli_guide_group_t guide_groups[] = {
+    {MAELYS_CLI_GUIDE_GROUP("First options", guide_group_options)},
+};
+static const maelys_cli_guide_command_t guide_commands[] = {
+    {MAELYS_CLI_GUIDE_COMMAND("read"), .usage = guide_usage,
+     MAELYS_CLI_GUIDE_GROUPS(guide_groups)},
+};
+static const maelys_cli_guide_t surface_guide = {
+    .description = guide_description, MAELYS_CLI_GUIDE_START(guide_start),
+    MAELYS_CLI_GUIDE_SECTIONS(guide_sections), MAELYS_CLI_GUIDE_COMMANDS(guide_commands),
+};
+
 static const maelys_cli_app_t surface_app = {
     .program = "catalog-surface",
     .product = "Catalog surface",
@@ -207,6 +248,7 @@ static const maelys_cli_app_t surface_app = {
     .summary = "every declaration the framework can serialize",
     .commands = commands,
     .command_count = MAELYS_CLI_COUNT(commands),
+    .user_guide = &surface_guide,
 };
 
 /* c/tests/fuzz/fuzz_run.c includes this file for the catalog alone: the
