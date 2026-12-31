@@ -1,5 +1,25 @@
 # Changelog
 
+## Unreleased
+
+- The Node help is the help C and Python write, section for section and
+  line for line: the program, its version and its summary on the first
+  line, USAGE, the sentence of the default command, COMMANDS with the
+  built-in ones named in a line, GLOBAL OPTIONS and AGENTS for a program;
+  the usage, the purpose with the sentence of the effect, EXAMPLES,
+  DEFAULT COMMAND, OPERANDS, OPTIONS and one sentence for the global
+  options for a command; each command with its usage for a family. It had
+  a layout of its own: the product name alone on the first line, every
+  global option under the OPTIONS of each command, the examples last,
+  `(repeatable)` and the sentence of the effect missing, an example
+  written without shell quoting. `make typescript-parity-check` now
+  compares `data.text` of `help` between the three runtimes, in English
+  and in French.
+- The Python runtime answers `COMMAND --help --lang TAG` in that language,
+  as C and Node do and as `help COMMAND --lang TAG` did: the help
+  invocation the line becomes lost the language it asked for, and answered
+  in the language of the environment.
+
 ## 0.16.3 - 2026-12-28
 
 Corrections of help, completion and one refusal text, so that the three

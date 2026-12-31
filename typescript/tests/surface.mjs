@@ -28,6 +28,22 @@ for (const command of commands) command.handler = i => {
   if (command.outputMode === 'json-records') return { data: { count: 0, records: [] } };
   return { data: {} };
 };
+// The texts of the default fixture in French, the table python/tests/default_surface.py declares: the three
+// runtimes render the same help from the same declaration, which scripts/typescript-parity-check.py compares.
+const FRENCH = {
+  "a program whose lines may name no command": "un programme dont les lignes peuvent ne nommer aucune commande",
+  "Show a file, the default command.": "Montrer un fichier ; c'est la commande par défaut.",
+  "List the entries.": "Lister les entrées.",
+  "Save a text; plans by default.": "Enregistrer un texte ; planifie par défaut.",
+  "File to show.": "Fichier à montrer.",
+  "Label of what is shown.": "Étiquette de ce qui est montré.",
+  "How many lines.": "Combien de lignes.",
+  "Maximum number of entries.": "Nombre maximal d'entrées.",
+  "Text to save.": "Texte à enregistrer.",
+  "Label %s is reserved.": "L'étiquette %s est réservée.",
+  "Choose a label that does not start with '!'.": "Choisissez une étiquette qui ne commence pas par '!'."
+};
 const PROGRAM = new cli.Program(isDefault ? 'default-surface' : 'catalog-surface', isDefault ? 'Default surface' : 'Catalog surface', '1.0.0', commands,
-  isDefault ? { defaultCommand: process.env.DEFAULT_SURFACE_DEFAULT === 'none' ? undefined : process.env.DEFAULT_SURFACE_DEFAULT || 'show' } : {});
+  isDefault ? { guide: 'a program whose lines may name no command', translations: { fr: FRENCH },
+    defaultCommand: process.env.DEFAULT_SURFACE_DEFAULT === 'none' ? undefined : process.env.DEFAULT_SURFACE_DEFAULT || 'show' } : {});
 process.exitCode = await PROGRAM.main();

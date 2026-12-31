@@ -182,6 +182,12 @@ class Languages(unittest.TestCase):
         _, out, _ = run_in(program, "greet", "--help", lang="fr_FR.UTF-8")
         for text in ("Combien de fois.", "Shout it.", "Lancez 'prog --help'"):
             self.assertIn(text, out)
+        # --lang on the line of `COMMAND --help` chooses the language as it does on `help COMMAND`, before
+        # --help or after it: the help invocation the line becomes keeps the language it asked for.
+        _, asked, _ = run_in(program, "help", "greet", "--lang", "fr")
+        self.assertIn("UTILISATION", asked)
+        for words in (("greet", "--help", "--lang", "fr"), ("greet", "--lang", "fr", "--help")):
+            self.assertEqual(run_in(program, *words)[1], asked, words)
         code, _, err = run_in(program, "greet", lang="fr_FR.UTF-8")
         self.assertEqual(code, 1)
         self.assertIn("prog: [NOT_FOUND] Personne ne s'appelle xavier ici, parmi 3 personnes.\n", err)

@@ -8,6 +8,11 @@ import { parse, environmentFormat, leadingGlobals, renderingOptions } from "./pa
 
 // The help is folded as C folds it (c/src/app.c: help_wrap, help_entry_parts, display_width).
 const HELP_WIDTH = 80, HELP_LABEL_MAXIMUM = 28;
+// The built-in commands open the catalog: help, version, describe, completion and __complete.
+const BUILTIN_COUNT = 5;
+// One word of an example as a shell reads it back (C: help_shell_words): a word made of the characters no shell
+// interprets goes as it is; any other is single-quoted, a quote and a backslash leaving the quotes.
+const shellWord = (word: string): string => /^[A-Za-z0-9_@%+=:,./-]+$/.test(word) && !word.startsWith("=") ? word : "'" + [...word].map(c => c === "'" || c === "\\" ? "'\\" + c + "'" : c).join("") + "'";
 const ZERO_WIDTH = [[0x0300, 0x036F], [0x1AB0, 0x1AFF], [0x1DC0, 0x1DFF], [0x20D0, 0x20FF], [0xFE00, 0xFE0F], [0xFE20, 0xFE2F], [0x200B, 0x200F], [0x2060, 0x2060], [0xFEFF, 0xFEFF]];
 const DOUBLE_WIDTH = [[0x1100, 0x115F], [0x2E80, 0xA4CF], [0xAC00, 0xD7A3], [0xF900, 0xFAFF], [0xFE30, 0xFE4F], [0xFF00, 0xFF60], [0xFFE0, 0xFFE6], [0x1F300, 0x1F64F], [0x1F900, 0x1F9FF], [0x20000, 0x3FFFD]];
 // Columns a text takes in a terminal: none for a combining mark or a zero-width character, two for the East
@@ -226,46 +231,89 @@ export class Program {
     this.humanLanguage = this.canonicalLanguage;
   }
   private tr(text: string): string { return this.options.translations?.[this.humanLanguage]?.[text] ?? frameworkTranslations[this.humanLanguage.toLowerCase()]?.[text] ?? text; }
+  // The help, laid out as C and Python lay it out (c/src/app.c: catalog_help_text, command_help_text and the
+  // help of a family): the same sections in the same order, folded at 80 columns as C folds what goes into
+  // data.text, which is this text whatever the format.
   private help(commands: Command[], target?: Command, family?: string): string {
-    // Folded at 80 columns as C folds what goes into data.text, which is this text whatever the format: a
-    // label in its column and its text beside it, or below it when the label is wider than the column allows.
-    const width = HELP_WIDTH;
-    const entries = (rows: [string, string][]): string[] => {
-      const column = Math.max(0, ...rows.map(([label]) => displayWidth(label)).filter(wide => wide <= HELP_LABEL_MAXIMUM));
-      return rows.map(([label, text]) => displayWidth(label) <= column
-        ? "  " + label + " ".repeat(column - displayWidth(label) + 2) + fold(text, column + 4, column + 4, width)
-        : "  " + label + "\n" + " ".repeat(6) + fold(text, 6, 6, width));
-    };
-    const usage = (line: string) => "  " + fold(line, 2, 6, width, true);
-    const out = [this.product + " " + this.version, "", fold(this.tr(target?.purpose ?? this.options.guide ?? this.product), 0, 0, width), "", this.tr("USAGE")];
-    if (target) {
-      out.push(usage(this.program + " " + helpSynopsis(target.usage, target.input.options.some(o => !o.required && !o.hidden))));
-      if (!target.available) out.push("  " + fold(this.tr("Unavailable") + ": " + this.tr(target.unavailableReason ?? ""), 2, 2, width));
-    } else if (this.defaultCommand && !family) out.push("  " + this.program + " [options] [-- OPERANDS]", "  " + this.program + " " + this.commandById(this.defaultCommand).pattern.join(" ") + " [options] [-- OPERANDS]");
-    else out.push("  " + this.program + " " + (family ?? "COMMAND") + " [options]");
-    if (!target) out.push("", this.tr("COMMANDS"), ...entries(commands.filter(c => !c.hidden).map(c => [c.pattern.join(" "), this.tr(c.purpose) + (!c.available ? " (unavailable)" : "")])));
-    if (target?.input.operands.length) out.push("", this.tr("OPERANDS"), ...entries(target.input.operands.map(o => [o.name, this.tr(o.summary) + (o.type === "choice" && o.choices?.length ? " " + this.tr("One of: %s.").replace("%s", o.choices.join(", ")) : "") + (o.required ? "" : " " + this.tr("Optional."))])));
-    // A stream owns stdout: its help leaves out the six global options the parser refuses on it. A delegate
-    // reads none: every word after its pattern is the other program's, and its help says so.
-    const stream = target?.outputMode === "protocol-stream" && !target.external;
-    const globals = target?.external ? [] : this.globalOptions.filter(o => !stream || !renderingOptions.includes(o.long));
-    const opts = [...(target?.input.options ?? []), ...globals].filter(o => !o.hidden);
+    const width = HELP_WIDTH, tr = (text: string) => this.tr(text);
+    const trf = (template: string, ...values: string[]) => formatTemplate(this.tr(template), values);
+    // A list: each label in the column of the widest that fits it, its text beside it, or below a wider one.
+    const entries = (rows: [string, string][], column = Math.max(0, ...rows.map(([label]) => displayWidth(label)).filter(wide => wide <= HELP_LABEL_MAXIMUM)), groups = false): string[] =>
+      rows.map(([label, text]) => {
+        const wide = displayWidth(label), head = "  " + (wide <= column || 2 + wide <= width ? label : fold(label, 2, 8, width, groups));
+        return wide <= column ? head + " ".repeat(column - wide + 2) + fold(text, column + 4, column + 4, width) : head + "\n" + " ".repeat(6) + fold(text, 6, 6, width);
+      });
+    const paragraph = (text: string, groups = false) => "  " + fold(text, 2, groups ? 6 : 2, width, groups);
+    const usageOf = (c: Command) => helpSynopsis(c.usage, c.input.options.some(o => !o.required && !o.hidden));
     // An option that names no value spells its choices in its label; one that names it says them in a sentence.
     const choices = (o: Option) => o.argument?.type === "choice" && o.argument.choices?.length ? o.argument.choices : undefined;
-    const label = (o: Option) => o.long + (o.argument ? " " + (o.argument.name === "VALUE" && choices(o) ? choices(o)!.join("|") : o.argument.name) : "");
+    const label = (o: Option) => o.long + (o.argument ? " " + (o.argument.name === "VALUE" && choices(o) ? choices(o)!.join("|") : o.argument.name) : "") + (o.repeatable ? " " + tr("(repeatable)") : "");
     // Then its default, whether it is required, and what it requires or conflicts with: an option with its dashes,
     // an operand as the usage writes it (C: option_text).
-    const named = (template: string, name: string) => name.startsWith("--") ? this.tr(template.replace("%s", "--%s")).replace("%s", name.slice(2)) : this.tr(template).replace("%s", name);
-    const text = (o: Option) => [this.tr(o.summary),
-      ...(o.argument?.name !== "VALUE" && choices(o) ? [this.tr("One of: %s.").replace("%s", choices(o)!.join(", "))] : []),
-      ...(o.default !== undefined ? [this.tr("Default: %s.").replace("%s", o.default)] : []),
-      ...(o.required ? [this.tr("Required.")] : []),
+    const named = (template: string, name: string) => name.startsWith("--") ? trf(template.replace("%s", "--%s"), name.slice(2)) : trf(template, name);
+    const text = (o: Option) => [tr(o.summary),
+      ...(o.argument?.name !== "VALUE" && choices(o) ? [trf("One of: %s.", choices(o)!.join(", "))] : []),
+      ...(o.default !== undefined ? [trf("Default: %s.", o.default)] : []),
+      ...(o.required ? [tr("Required.")] : []),
       ...o.requires.map(name => named("Requires %s.", name)),
       ...o.conflictsWith.map(name => named("Conflicts with %s.", name))].join(" ");
-    if (opts.length) out.push("", this.tr("OPTIONS"), ...entries(opts.map(o => [label(o), text(o)])));
-    if (target?.external) out.push("", this.tr("GLOBAL OPTIONS"), "  " + fold(this.tr("None is read: every word after '%s' goes to the other program, --help and --format included.").replace("%s", this.program + " " + target.pattern.join(" ")), 2, 2, width));
-    // A line to copy stays one line whatever its length, as in C; the sentence below it folds.
-    if (target?.examples?.length) out.push("", this.tr("EXAMPLES"), ...target.examples.flatMap(e => ["  " + this.program + " " + e.words.join(" "), "    " + fold(this.tr(e.summary), 4, 4, width)]));
+    const options = (list: Option[]) => entries(list.filter(o => !o.hidden).map(o => [label(o), text(o)]));
+    if (target) return this.commandHelp(target, { width, tr, trf, entries, paragraph, usageOf, options });
+    if (family !== undefined) {
+      // The help of a family: each of its commands with its usage, the purpose below.
+      return [trf("%s - commands", this.program + " " + family), "", tr("COMMANDS"),
+        ...entries(commands.map(c => [usageOf(c), tr(c.purpose) + (c.available ? "" : " " + tr("(unavailable in this build)"))]), 0, true),
+        "", fold(trf("Run '%s help COMMAND_ID' or '%s COMMAND --help' for the operands and options of one command.", this.program, this.program), 0, 0, width)].join("\n") + "\n";
+    }
+    // The general help, a screen for a human: what the program is, how a line is written, the product's
+    // commands by their pattern and purpose. What every program has is named in a line; a command this build
+    // cannot run is named at the end, never mixed with the rest.
+    const out = [fold(this.program + " " + this.version + " - " + tr(this.options.guide ?? this.product), 0, 0, width), "", tr("USAGE"), "  " + this.program + " COMMAND [OPERANDS] [options]",
+      ...entries([[this.program + " help COMMAND", tr("one command, its options and examples")], [this.program + " help FAMILY", tr("the commands of one family")]], displayWidth(this.program + " help COMMAND"))];
+    if (this.defaultCommand !== undefined) {
+      const pattern = this.commandById(this.defaultCommand).pattern.join(" ");
+      out.push("", paragraph(trf("%s [options] runs '%s', as %s %s [options] does: the options in front are its, unless --help or --version comes first or after global options only.", this.program, pattern, this.program, pattern)));
+    }
+    const visible = this.catalog.map((c, index) => ({ c, own: index >= BUILTIN_COUNT })).filter(({ c }) => !c.hidden);
+    const names = (lead: string, list: Command[], tail = "") => paragraph([lead, ...list.map((c, index) => c.pattern.join(" ").replaceAll(" ", "\u00a0") + (index + 1 < list.length ? "," : ".")), ...(tail ? [tail] : [])].join(" ")).replaceAll("\u00a0", " ");
+    const builtIn = visible.filter(({ own }) => !own).map(({ c }) => c), unavailable = visible.filter(({ c, own }) => own && !c.available).map(({ c }) => c);
+    out.push("", tr("COMMANDS"), ...entries(visible.filter(({ c, own }) => own && c.available).map(({ c }) => [c.pattern.join(" "), tr(c.purpose)])));
+    if (builtIn.length || unavailable.length) out.push("");
+    if (builtIn.length) out.push(names(tr("Also:"), builtIn));
+    if (unavailable.length) out.push(names(tr("Not available in this build:"), unavailable, trf("'%s help COMMAND' says why.", this.program)));
+    // The options every command takes, whole: a human reads them here and nowhere else.
+    out.push("", tr("GLOBAL OPTIONS"), ...options(this.globalOptions), "", tr("AGENTS"),
+      paragraph(trf("Run '%s describe --summary --format json' first, and build every line from its input, never from this text.", this.program)));
+    return out.join("\n") + "\n";
+  }
+  // The help of one command: its usage, what it is for and what it changes, its examples, then its operands
+  // and options, and one sentence for the global options (C: command_help_text).
+  private commandHelp(target: Command, kit: { width: number; tr: (text: string) => string; trf: (template: string, ...values: string[]) => string; entries: (rows: [string, string][], column?: number, groups?: boolean) => string[]; paragraph: (text: string, groups?: boolean) => string; usageOf: (c: Command) => string; options: (list: Option[]) => string[] }): string {
+    const { width, tr, trf, entries, paragraph, usageOf, options } = kit;
+    // What a command does that changes what its reader types: a transaction plans until --apply, an execute
+    // command acts at once, a stream and a delegate own their output. A read says nothing.
+    const effect = target.external ? tr("The rest of the line goes to another program, word for word.")
+      : typeof target.effect === "object" ? tr(target.effect.apply === "commit" ? "It shows a plan; --apply commits it." : "It shows a plan; --apply applies it.")
+      : target.effect === "execute" ? tr("It acts at once, without a plan.")
+      : target.effect === "stream" && target.protocol ? trf("Its output is the %s protocol: --format and the other rendering options do not apply.", target.protocol)
+      : target.effect === "stream" ? tr("Its output is its own: --format and the other rendering options do not apply.") : undefined;
+    const out = [tr("USAGE"), paragraph(this.program + " " + usageOf(target), true), "", fold(tr(target.purpose) + (effect ? " " + effect : ""), 0, 0, width)];
+    if (!target.available) out.push("", tr("UNAVAILABLE IN THIS BUILD"), paragraph(tr(target.unavailableReason ?? "")));
+    // A line to copy stays one line whatever the width, spelled for a shell; the sentence below it folds.
+    if (target.examples?.length) out.push("", tr("EXAMPLES"), ...target.examples.flatMap(e => ["  " + this.program + " " + e.words.map(shellWord).join(" "), " ".repeat(6) + fold(tr(e.summary), 6, 6, width)]));
+    if (this.defaultCommand === target.id) out.push("", tr("DEFAULT COMMAND"),
+      paragraph(tr("A line that names no command runs this one: an empty line, or one that starts with an option, unless --help or --version comes first or after global options only. Its operands come after --:")),
+      "  " + this.program + " [options] [-- OPERANDS]", "  " + this.program + " " + target.pattern.join(" ") + " [options] [-- OPERANDS]");
+    if (target.input.operands.length) out.push("", tr("OPERANDS"), ...entries(target.input.operands.map(o => [o.name,
+      tr(o.summary) + (o.type === "choice" && o.choices?.length ? " " + trf("One of: %s.", o.choices.join(", ")) : "") + (o.required ? "" : " " + tr("Optional."))])));
+    if (target.input.options.some(o => !o.hidden)) out.push("", tr("OPTIONS"), ...options(target.input.options));
+    // A stream owns stdout: its help names the global options it takes and the six it refuses. A delegate
+    // reads none: every word after its pattern is the other program's, --help included.
+    out.push("", tr("GLOBAL OPTIONS"), paragraph(target.external
+      ? trf("None is read: every word after '%s' goes to the other program, --help and --format included.", this.program + " " + target.pattern.join(" "))
+      : target.outputMode === "protocol-stream"
+        ? trf("Run '%s --help' for --non-interactive, --color, --progress, --verbose and --lang. A stream owns stdout: --format, --json, --compact, --pretty, --pager and --field are refused.", this.program)
+        : trf("Run '%s --help' for --format, --json, --compact, --non-interactive, --color and the others.", this.program)));
     return out.join("\n") + "\n";
   }
   private builtin(id: string, invocation: Invocation): Result {

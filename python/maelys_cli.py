@@ -4173,8 +4173,9 @@ class Program:
                 raise _fail("VALIDATION_FAILED", "--format jsonl is accepted only by json-records commands, not "
                             "'help'; add --field to render one member in jsonl.", hint="Use --format json.",
                             issue=("RENDERING", "--format"))
+            # With the language the line asked for: `COMMAND --help --lang fr` is `help COMMAND --lang fr`.
             return Invocation(self, help_command, [command["id"]], {}, fmt, compact, non_interactive,
-                              [command["id"]], verbose, progress, pager, color, field), help_command
+                              [command["id"]], verbose, progress, pager, color, field, lang), help_command
         # dependencies, conflicts, groups; then required; then operands
         def enabled(option_name: str) -> bool:
             return option_name in options and options[option_name] is not False

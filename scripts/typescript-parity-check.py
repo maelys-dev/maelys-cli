@@ -97,4 +97,26 @@ for words in [[], ["--label", "x"], ["--", "file"], ["--help"], ["--label", "x",
     replies = [normalize(run(program, words)) for program in defaults]
     if replies[1:] != [replies[0]] * 2: raise SystemExit("typescript-parity: default differs for " + repr(words) + ": " + repr(replies))
     count += 1
-print("typescript-parity: ok (" + str(count) + " three-runtime cases, typed declarations, absent/existing-file fingerprints)")
+
+# The help is one text for the three runtimes: the same declaration gives the same sections in the same order,
+# folded at the same columns, in English and in French. data.text is compared whole, byte for byte.
+helps = 0
+for words in [["--help"], ["help"], ["help", "show"], ["help", "list"], ["help", "save"], ["help", "watch"],
+              ["help", "help"], ["help", "version"], ["help", "describe"], ["help", "completion"],
+              ["show", "--help"], ["save", "--help"]]:
+    for language in ([], ["--lang", "fr"]):
+        texts = []
+        for program in defaults:
+            status, result = run(program, words + language)
+            if status != 0 or result["command"] != "help":
+                raise SystemExit("typescript-parity: no help for " + repr(words + language) + ": " + repr(result))
+            texts.append(result["data"]["text"])
+        if texts[1:] != [texts[0]] * 2:
+            differing = next(index for index in (1, 2) if texts[index] != texts[0])
+            lines = next(((a, b) for a, b in zip(texts[0].splitlines(), texts[differing].splitlines()) if a != b),
+                         ("(one text is longer)", ""))
+            raise SystemExit("typescript-parity: the help of " + repr(words + language) + " differs between C and "
+                             + ("Python", "Node")[differing - 1] + ": " + repr(lines))
+        helps += 1
+print("typescript-parity: ok (" + str(count) + " three-runtime cases, " + str(helps) + " help texts, typed "
+      "declarations, absent/existing-file fingerprints)")
