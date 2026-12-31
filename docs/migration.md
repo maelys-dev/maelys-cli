@@ -168,6 +168,37 @@ command when either is wrong:
   validation refuses another shape of it.
 - A product that had an `--expect` of another meaning on a transaction
   renames it; on a read it is untouched.
+## Every consumer, at maelys-cli 0.17.0
+
+0.17.0 adds the user guide (`docs/user-guide.md`). Nothing to change in a
+catalog that declares none: its help, its manual page and its `describe`
+are what they were. What a product meets:
+
+- **`maelys_cli_app_t` ends with `user_guide`, `maelys_cli_example_t` with
+  `key`.** Designated initializers and `MAELYS_CLI_EXAMPLE` need nothing.
+  An initializer that lists the members by position, `{"words",
+  "summary"}`, keeps its meaning and warns under `-Wextra`: write
+  `{MAELYS_CLI_EXAMPLE("words", "summary")}`.
+- **A generated reference moves only for a product that adopts the
+  guide.** `describe` then carries `x-maelys-guide`, and each example a
+  guide names carries `x-maelys-key`. A test that compares the JSON of
+  such an example moves.
+- **A Node program shows another help.** It is now the help C and Python
+  write: the sections, their order and the folding. A test that compares
+  the text of the help of a Node program moves; one that reads
+  `data.commands` does not.
+- **A Node program writes `x-maelys-translations`** in the catalog form of
+  `describe` when it declares translations or a canonical language: its
+  generated reference gains the member.
+- **A Node catalog with an example of a command the build cannot run** is
+  accepted, as in C and Python. It was refused when the program was built.
+- **To adopt the guide**, declare it as `maelys-hello` does
+  (`c/examples/hello/main.c`, `python/examples/hello.py`,
+  `typescript/examples/hello.mjs`): give a key to the examples it names,
+  write the description, the steps and the sections, and let the catalog
+  validation name what is wrong. `maelys-cli-man --lang TAG --untranslated
+  PROGRAM` then lists the texts of the guide a table still lacks.
+
 ## Every consumer whose program declares `agent_guidance`
 
 - The guidance is wrapped to the width of the help, each of its lines being

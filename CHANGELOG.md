@@ -1,6 +1,14 @@
 # Changelog
 
-## Unreleased
+## 0.17.0 - 2026-12-31
+
+The user guide: a product says once, in its catalog, how it is used, and
+its help, its manual page and its MDX page render it, the same from a C, a
+Python and a Node program. With it, the three runtimes are brought to
+write the same help and the same extension members. No contract member
+moves: the guide travels as an extension member of `describe`, and a
+program that declares none renders what it rendered. `docs/migration.md`
+says what a consumer meets.
 
 - A program may declare a user guide: how it is used, for the people who
   use it, written once in its catalog (`docs/user-guide.md`). C:
@@ -77,6 +85,10 @@
   written without shell quoting. `make typescript-parity-check` now
   compares `data.text` of `help` between the three runtimes, in English
   and in French.
+- `make` reads the headers of the tree before those the caller's
+  `CPPFLAGS` names. Where `CPPFLAGS` named a directory holding an installed
+  copy of the library, as Homebrew's `-I/opt/homebrew/include` does, every
+  build and check compiled against the installed public headers, silently.
 - The Python runtime answers `COMMAND --help --lang TAG` in that language,
   as C and Node do and as `help COMMAND --lang TAG` did: the help
   invocation the line becomes lost the language it asked for, and answered
