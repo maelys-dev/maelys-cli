@@ -7,7 +7,8 @@ export type Handler = (invocation: Invocation) => Result | number | Promise<Resu
 export type Option = { long: string; summary: string; argument?: Value; default?: string; required: boolean; repeatable: boolean; requires: string[]; conflictsWith: string[]; group?: string; hidden?: boolean };
 export type Operand = Value & { summary: string; required: boolean; variadic: boolean };
 export type Constraint = { kind: "requires" | "at-most-one" | "exactly-one" | "all-or-none"; options: string[] };
-export type Example = { words: string[]; summary: string };
+// "x-maelys-key" names the example among those of its command, for a user guide to refer to it (COMMAND_ID#KEY).
+export type Example = { words: string[]; summary: string; "x-maelys-key"?: string };
 export type Effect = "read" | "execute" | "stream" | { plan: "preview"; apply: "apply" | "commit" };
 export type Command = { id: string; pattern: string[]; usage: string; purpose: string; effect: Effect; outputMode: "json-envelope" | "json-records" | "protocol-stream"; input: { synopsis: string; operands: Operand[]; options: Option[]; constraints: Constraint[]; passthrough: boolean }; outputSchema: Schema; exitCodes: Record<string, string>; external: boolean; hidden: boolean; available: boolean; unavailableReason?: string; unavailableCode?: string; protocol?: string; examples?: Example[]; handler: Handler };
 export type CommandOptions = { operands?: Operand[]; options?: Option[]; constraints?: Constraint[]; examples?: Example[]; schema?: Schema; synopsis?: string; hidden?: boolean; unavailable?: string; unavailableCode?: string; protocol?: string; passthrough?: boolean };
@@ -29,9 +30,9 @@ export function constraint(kind: Constraint["kind"], ...options: string[]): Cons
   if (kind === "all-or-none" || !["requires", "at-most-one", "exactly-one"].includes(kind) || options.length < 2 || new Set(options).size !== options.length) throw new TypeError("Invalid constraint; all-or-none is declared by option group.");
   return { kind, options };
 }
-export function example(words: string, summary: string): Example {
+export function example(words: string, summary: string, key?: string): Example {
   if (!words || !summary || words.trim() !== words || words.includes("  ") || /[\x00-\x1f\x7f]/.test(words + summary)) throw new TypeError("Invalid command example.");
-  return { words: words.split(" "), summary };
+  return { words: words.split(" "), summary, ...(key !== undefined ? { "x-maelys-key": key } : {}) };
 }
 function make(id: string, pattern: string, purpose: string, handler: Handler, effect: Effect, mode: Command["outputMode"], opts: CommandOptions = {}, external = false): Command {
   if (!/^[a-z][a-z0-9-]*(\.[a-z0-9][a-z0-9-]*)*$(?![\s\S])/.test(id) || id === "unknown") throw new TypeError("Invalid command identifier.");

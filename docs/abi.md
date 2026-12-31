@@ -5,12 +5,17 @@
 
 - source compatibility is preserved within a minor series; a patch release
   never changes a public signature or the meaning of a field;
-- `maelys_cli_command_t`, `maelys_cli_option_t`, `maelys_cli_operand_t`
-  and `maelys_cli_app_t` are initialized by product catalogs through
+- `maelys_cli_command_t`, `maelys_cli_option_t`, `maelys_cli_operand_t`,
+  `maelys_cli_example_t`, the `maelys_cli_guide_*_t` structures and
+  `maelys_cli_app_t` are initialized by product catalogs through
   designated initializers and the `MAELYS_CLI_*` macros. New members are
   appended at the end and zero is always the neutral value, so existing
   initializers keep their meaning; macro argument lists never change, new
-  attributes are designated fields;
+  attributes are designated fields. An initializer that lists the members
+  by position instead, `{"words", "summary"}` for an example, keeps its
+  meaning too, but a compiler asked to warn about missing initializers
+  (`-Wextra`) says so each time a member is appended: write
+  `{MAELYS_CLI_EXAMPLE("words", "summary")}`;
 - `maelys_cli_invocation_t`, `maelys_cli_context_t` and
   `maelys_cli_json_writer_t` are allocated by callers but their members
   marked private may change; use the accessor functions;

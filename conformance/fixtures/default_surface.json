@@ -68,6 +68,26 @@
       "constraints": [],
       "passthrough": false
     },
+    "examples": [
+      {
+        "words": [
+          "show",
+          "notes.txt"
+        ],
+        "summary": "Show a file.",
+        "x-maelys-key": "file"
+      },
+      {
+        "words": [
+          "show",
+          "notes.txt",
+          "--label",
+          "draft"
+        ],
+        "summary": "Show a file under a label.",
+        "x-maelys-key": "labelled"
+      }
+    ],
     "outputSchema": {
       "type": "object"
     },
@@ -110,6 +130,16 @@
       "constraints": [],
       "passthrough": false
     },
+    "examples": [
+      {
+        "words": [
+          "list",
+          "--limit",
+          "3"
+        ],
+        "summary": "The first three entries."
+      }
+    ],
     "outputSchema": {
       "type": "object"
     },
@@ -162,6 +192,27 @@
       "constraints": [],
       "passthrough": false
     },
+    "examples": [
+      {
+        "words": [
+          "save",
+          "--content",
+          "hello"
+        ],
+        "summary": "Plan the text: nothing is saved.",
+        "x-maelys-key": "plan"
+      },
+      {
+        "words": [
+          "save",
+          "--content",
+          "hello",
+          "--apply"
+        ],
+        "summary": "Save it.",
+        "x-maelys-key": "apply"
+      }
+    ],
     "outputSchema": {
       "type": "object",
       "required": [

@@ -1951,6 +1951,191 @@ class Contract(unittest.TestCase):
             cli.Program("p", "P", "1", [cli.read("help", "h", "x", lambda i: ({}, 0))])
 
 
+GUIDE = {
+    "description": ["Prog picks a shell. Run `prog pick <SHELL>`.", "A *pick* is a choice kept."],
+    "start": [
+        {"text": "Declare a shell.",
+         "literal": {"role": "file", "title": "~/.config/prog/shells.conf", "language": "ini",
+                     "text": "[shell bash]\npath = /bin/bash\n"}},
+        {"text": "Pick it.", "example": "pick#first", "result": "It prints `bash`."},
+    ],
+    "sections": [
+        {"id": "picks", "title": "Picks", "blocks": [
+            {"kind": "paragraph", "text": "Escaped: 2 \\* 3 \\< 7, and a \\` too."},
+            {"kind": "definition", "term": "pick", "text": "A choice kept."},
+            {"kind": "keys", "keys": "Ctrl+G o", "text": "Opens the picker."},
+            {"kind": "example", "example": "pick#second", "result": "It prints `zsh`."},
+            {"kind": "literal", "role": "input", "language": "sh", "text": "ssh host1.example\n"},
+            {"kind": "literal", "role": "output", "text": "bash\n"},
+            {"kind": "see", "section": "more"},
+            {"kind": "see", "command": "later"},
+        ]},
+        {"id": "more", "title": "More", "blocks": [{"kind": "paragraph", "text": "More."}]},
+    ],
+    "commands": [
+        {"command": "pick", "usage": ["`--as` names the kind."],
+         "groups": [{"title": "Choose", "options": ["--as", "--text"]}]},
+    ],
+}
+GUIDE_FRENCH = {
+    "Prog picks a shell. Run `prog pick <SHELL>`.": "Lancez `prog pick <SHELL>` : Prog choisit un shell.",
+    "A *pick* is a choice kept.": "Un *choix* est gardé.",
+    "It prints `bash`.": "Il affiche `bash`.",
+}
+
+
+def guide_program(user_guide: "dict | None" = None, translations: "dict | None | str" = "french",
+                  examples: "list | None" = None) -> cli.Program:
+    """The catalog c/tests/test_app.c declares for its guide (guide_app), with `user_guide` as its guide
+    and, unless `translations` says otherwise, its French table; None declares no language."""
+    return cli.Program("prog", "Test Product", "9.9.9", [
+        cli.read("pick", "pick", "Choices.", lambda i: ({}, 0),
+                 operands=[cli.operand("SHELL", "Shell.", kind="choice", choices=["bash", "zsh"])],
+                 options=[cli.option("--as", "Named.", cli.argument("KIND", "choice", choices=["bash", "zsh"])),
+                          cli.option("--text", "Text.", cli.argument("TEXT")),
+                          cli.flag("--quiet", "Quiet."), cli.flag("--trace", "Trace.", hidden=True)],
+                 examples=examples if examples is not None else [
+                     cli.example("pick bash", "Pick bash.", key="first"),
+                     cli.example("pick zsh --as zsh", "Pick zsh.", key="second"),
+                     cli.example("pick bash --text x", "No key.")]),
+        cli.read("secret", "secret", "Hidden.", lambda i: ({}, 0), hidden=True),
+        cli.read("later", "later", "Later.", None, unavailable="Not in this build."),
+    ], translations={"fr": GUIDE_FRENCH} if translations == "french" else translations, user_guide=user_guide)
+
+
+class UserGuide(unittest.TestCase):
+    """The user guide (docs/user-guide.md), as c/tests/test_app.c tests it: the same declaration, the same
+    member of describe, the same refusals in the same words."""
+
+    def describe(self, program: cli.Program, *words: str) -> dict:
+        code, out, err = run_in(program, "describe", *words, "--format", "json")
+        self.assertEqual(code, 0, err)
+        return json.loads(out)["data"]
+
+    def test_describe_carries_the_guide(self) -> None:
+        program = guide_program(GUIDE)
+        data = self.describe(program)
+        self.assertEqual(data["x-maelys-guide"], {"version": 1, **GUIDE})
+        self.assertEqual(list(data["x-maelys-guide"]), ["version", "description", "start", "sections", "commands"])
+        pick = next(command for command in data["commands"] if command["id"] == "pick")
+        self.assertEqual(pick["examples"][0], {"words": ["pick", "bash"], "summary": "Pick bash.",
+                                               "x-maelys-key": "first"})
+        self.assertEqual(pick["examples"][2], {"words": ["pick", "bash", "--text", "x"], "summary": "No key."})
+        # The catalog form alone carries the guide; the key goes where its example goes.
+        summary = json.dumps(self.describe(program, "--summary"))
+        self.assertNotIn("x-maelys-guide", summary)
+        self.assertNotIn("x-maelys-key", summary)
+        one = self.describe(program, "pick")
+        self.assertNotIn("x-maelys-guide", one)
+        self.assertEqual(one["commands"][0]["examples"][1]["x-maelys-key"], "second")
+        # The same document whatever the language asked for.
+        self.assertEqual(self.describe(program, "--lang", "fr"), data)
+        # No guide: nothing of it in describe.
+        plain = json.dumps(self.describe(guide_program(None, examples=[cli.example("pick bash", "Pick bash.")])))
+        self.assertNotIn("x-maelys-guide", plain)
+        self.assertNotIn("x-maelys-key", plain)
+        # A member the guide does not declare is not written.
+        self.assertEqual(self.describe(guide_program({"description": ["Fine."]}))["x-maelys-guide"],
+                         {"version": 1, "description": ["Fine."]})
+
+    def test_refusals(self) -> None:
+        translated = {"description": ["Prog picks a shell. Run `prog pick <SHELL>`."]}
+        source = translated["description"][0]
+
+        def section(*blocks: dict) -> dict:
+            return {"sections": [{"id": "a", "title": "T", "blocks": list(blocks)}]}
+
+        def notes(*groups: dict) -> dict:
+            return {"commands": [{"command": "pick", "groups": list(groups)}]}
+
+        def step(**members: object) -> dict:
+            return {"start": [{"text": "Pick.", **members}]}
+        one = {"kind": "paragraph", "text": "One."}
+        cases = [
+            ({}, None, "guide is empty"),
+            ({"description": []}, None, "guide is empty"),
+            ({"description": ["Run `prog pick."]}, None, "description[0] opens a literal with a backtick that does not close"),
+            ({"description": ["Run <SHELL now."]}, None, "description[0] opens a parameter with '<' that does not close"),
+            ({"description": ["A *pick is kept."]}, None, "description[0] opens a term with '*' that does not close"),
+            ({"description": ["A *pick `bash`* is kept."]}, None, "description[0] holds a mark inside a mark"),
+            ({"description": ["A `` is kept."]}, None, "description[0] holds an empty mark"),
+            ({"description": ["Ends badly\\"]}, None, "description[0] ends with a backslash"),
+            ({"description": ["A\ttab."]}, None, "description[0] is empty or holds a control character"),
+            ({"description": [""]}, None, "description[0] is empty or holds a control character"),
+            ({"start": [{"text": "Both.", "example": "pick#first", "literal": {"role": "output", "text": "bash\n"}}]},
+             None, "start[0] shows an example and a literal"),
+            ({"start": [{"example": "pick#first"}]}, None, "start[0].text is empty"),
+            (step(example="pick"), None, "start[0].example 'pick' is not COMMAND_ID#KEY"),
+            (step(example="nope#first"), None, "'nope#first' names a command the catalog does not declare"),
+            (step(example="secret#first"), None, "'secret#first' names a hidden command"),
+            (step(example="pick#third"), None, "'pick#third' names a key its command gives to no example"),
+            (step(literal={"text": "x\n"}), None, "start[0].literal has no role"),
+            (step(literal={"role": "file", "text": "x\n"}), None, "is a file without the path that is its title"),
+            (step(literal={"role": "output", "text": "x\n", "title": "out"}), None, "has a title, which a file alone takes"),
+            (step(literal={"role": "input", "language": "sh```", "text": "x\n"}), None,
+             "has a language that is not [a-z][a-z0-9+-]*"),
+            (step(literal={"role": "output", "text": "a\tb\n"}), None,
+             "has a text that is empty or holds a control character"),
+            ({"start": None}, None, "counts entries it does not declare"),
+            ({"sections": [{"id": "Picks", "title": "T", "blocks": [one]}]}, None,
+             "sections[0] has an id that is not [a-z][a-z0-9-]*"),
+            ({"sections": [{"id": "a", "title": "T", "blocks": [one]}, {"id": "a", "title": "U", "blocks": [one]}]},
+             None, "sections[a] is declared twice"),
+            ({"sections": [{"id": "a", "title": "", "blocks": [one]}]}, None, "sections[a].title is empty"),
+            ({"sections": [{"id": "a", "title": "T"}]}, None, "sections[a] has no block"),
+            (section({"text": "No kind."}), None, "sections[a].blocks[0] has no kind"),
+            (section({"kind": "definition", "term": "term"}), None, "blocks[0] lacks a member its kind requires"),
+            (section({"kind": "paragraph", "text": "One.", "term": "term"}), None,
+             "blocks[0] has a member its kind does not take"),
+            (section({"kind": "see", "section": "a", "command": "pick"}), None,
+             "points to a section or to a command, one of the two"),
+            (section({"kind": "see"}), None, "points to a section or to a command, one of the two"),
+            (section({"kind": "see", "section": "nowhere"}), None,
+             "points to the section 'nowhere', which the guide does not declare"),
+            (section({"kind": "see", "command": "secret"}), None, "points to the command 'secret', which is hidden"),
+            (section({"kind": "see", "command": "nope"}), None,
+             "points to the command 'nope', which the catalog does not declare"),
+            ({"commands": [{"command": "pick"}]}, None, "commands[pick] says nothing"),
+            ({"commands": [{"command": "nope", "usage": ["Fine."]}]}, None,
+             "names the command 'nope', which the catalog does not declare"),
+            ({"commands": [{"command": "secret", "usage": ["Fine."]}]}, None,
+             "names the command 'secret', which is hidden"),
+            ({"commands": [{"command": "pick", "usage": ["Fine."]}, {"command": "pick", "usage": ["Fine."]}]}, None,
+             "commands[pick] is declared twice"),
+            ({"commands": [{"command": "pick", "usage": ["Run `prog pick."]}]}, None,
+             "commands[pick].usage[0] opens a literal"),
+            (notes({"title": "G", "options": []}), None, "commands[pick].groups[0] names no option"),
+            (notes({"title": "G", "options": ["--nope"]}), None,
+             "names the option --nope, which the command does not declare"),
+            (notes({"title": "G", "options": ["--trace"]}), None, "names the option --trace, which is hidden"),
+            (notes({"title": "G", "options": ["--as", "--as"]}), None,
+             "names the option --as, which a group already holds"),
+            (notes({"title": "G", "options": ["--as"]}, {"title": "H", "options": ["--as"]}), None,
+             "commands[pick].groups[1] names the option --as, which a group already holds"),
+            (notes({"title": "", "options": ["--as"]}), None, "commands[pick].groups[0].title is empty"),
+            (translated, {"fr": {source: "Prog choisit un shell. Lancez `prog <SHELL>`."}},
+             "without the literals and the parameters of its source"),
+            (translated, {"fr": {source: "Prog choisit un shell."}},
+             "without the literals and the parameters of its source"),
+            (translated, {"fr": {source: "Lancez `prog pick <SHELL>."}},
+             "translates the guide text description[0] into one that opens a literal"),
+        ]
+        for guide, translations, detail in cases:
+            with self.subTest(detail=detail, guide=guide):
+                with self.assertRaises(ValueError) as raised:
+                    guide_program(guide, translations=translations)
+                self.assertIn(detail, str(raised.exception))
+        # A key of an example is a name, once in its command.
+        for examples, detail in (
+                ([cli.example("pick bash", "Pick bash.", key="First")],
+                 "has an example whose key 'First' is not [a-z][a-z0-9-]*"),
+                ([cli.example("pick bash", "Pick bash.", key="one"), cli.example("pick zsh", "Pick zsh.", key="one")],
+                 "has two examples with the key 'one'")):
+            with self.assertRaises(ValueError) as raised:
+                guide_program(None, examples=examples)
+            self.assertIn(detail, str(raised.exception))
+
+
 class CallableParentCompletion(unittest.TestCase):
     def test_parent_keeps_visible_child_words_and_unique_operand_choices(self):
         reply = lambda invocation: ({}, 0)

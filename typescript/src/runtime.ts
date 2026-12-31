@@ -5,6 +5,7 @@ import { completionTemplates } from "./completion-templates.js";
 import { descriptor, type Command, type Option, type Result } from "./catalog.js";
 import { Failure, formatTemplate, parseValue, refusal, stringify, validateValue, type Json, type Schema } from "./values.js";
 import { parse, environmentFormat, leadingGlobals, renderingOptions } from "./parser.js";
+import { checkGuide, guideName, type UserGuide } from "./guide.js";
 
 // The help is folded as C folds it (c/src/app.c: help_wrap, help_entry_parts, display_width).
 const HELP_WIDTH = 80, HELP_LABEL_MAXIMUM = 28;
@@ -148,6 +149,9 @@ export class Invocation {
 }
 export type ProgramOptions = {
   guide?: string; defaultCommand?: string; canonicalLanguage?: string;
+  // How the program is used, for the people who use it (docs/user-guide.md): the object the catalog form of
+  // describe carries as x-maelys-guide, without its version. `guide` above stays the line under the name.
+  userGuide?: UserGuide;
   translations?: Record<string, Record<string, string>>;
   text?: Record<string, (data: Json) => string>;
 };
@@ -155,6 +159,7 @@ export class Program {
   readonly catalog: Command[];
   readonly globalOptions: Option[] = structuredClone(builtins.globalOptions) as unknown as Option[];
   readonly defaultCommand?: string;
+  readonly userGuide?: UserGuide;
   readonly canonicalLanguage: string;
   resolvedCommand = "unknown";
   pendingFamily?: string[];
@@ -196,10 +201,20 @@ export class Program {
       const target = this.catalog.find(c => c.id === this.defaultCommand);
       if (!target || this.catalog.indexOf(target) < 5 || !target.available || target.hidden || target.external || target.effect === "execute") throw new TypeError("Invalid default command.");
     }
+    // A key names an example for a user guide: a name, once in the command.
+    for (const command of commands) {
+      const keys = (command.examples ?? []).flatMap(e => e["x-maelys-key"] !== undefined ? [e["x-maelys-key"]] : []);
+      for (const key of keys) {
+        if (!guideName(key)) throw new TypeError("Catalog command '" + command.id + "' has an example whose key '" + key + "' is not [a-z][a-z0-9-]*.");
+        if (keys.indexOf(key) !== keys.lastIndexOf(key)) throw new TypeError("Catalog command '" + command.id + "' has two examples with the key '" + key + "'.");
+      }
+    }
     for (const command of commands) for (const example of command.examples ?? []) {
       const invocation = this.parse(example.words);
       if (invocation.command.id !== command.id) throw new TypeError("Example does not invoke its declared command.");
     }
+    // The guide last of all: it names commands, examples and options the catalog must already declare well.
+    if (options.userGuide !== undefined) this.userGuide = checkGuide(options.userGuide, this.catalog, options.translations ?? {});
   }
   parse(argv: string[]): Invocation { this.pendingFamily = undefined; return parse(this, argv); }
   commandById(id: string): Command {
@@ -329,7 +344,7 @@ export class Program {
       } else if (operand !== undefined) commands = [this.commandById(String(operand))];
       data.kind = operand !== undefined ? "command" : summary ? "summary" : "catalog";
       data.commands = commands.map(c => descriptor(c, summary && operand === undefined));
-      if (data.kind === "catalog") { data.globalOptions = this.globalOptions; data.invariants = builtins.invariants; data.output = builtins.output; data["x-maelys-summary"] = this.options.guide ?? this.product; }
+      if (data.kind === "catalog") { data.globalOptions = this.globalOptions; data.invariants = builtins.invariants; data.output = builtins.output; data["x-maelys-summary"] = this.options.guide ?? this.product; if (this.userGuide) data["x-maelys-guide"] = { version: 1, ...this.userGuide } as unknown as Schema; }
       return { data: data as Json };
     }
     if (id === "help") {

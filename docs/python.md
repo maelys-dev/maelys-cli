@@ -89,7 +89,11 @@ parses each example when it is built and raises `ValueError` when the
 command does not accept it, or when it shows a hidden option or asks for
 `--help`; nothing runs it. Write a word as the program receives it, without
 shell quoting: the help quotes the words a shell would read otherwise. `help
-COMMAND_ID` shows them, `describe` lists them except in its summary. The rules are those of
+COMMAND_ID` shows them, `describe` lists them except in its summary.
+`example(words, summary, key="plan")` gives the example a name among those
+of its command, `[a-z][a-z0-9-]*` and unique there, by which a user guide
+refers to it as `COMMAND_ID#KEY`; `describe` writes it as `x-maelys-key`.
+The rules are those of
 `docs/command-conventions.md`, "Examples".
 
 ## A default command
@@ -144,6 +148,16 @@ language, a language declared
 twice, an empty text or one with a control character other than a newline,
 and a translation that does not keep the printf conversions of its source in
 order.
+
+`Program(..., user_guide={...})` declares how the program is used, for the
+people who use it (C: `maelys_cli_app_t.user_guide`): a `description`, the
+steps of a `start`, the product's `sections` and its notes on `commands`.
+The value is the object the catalog form of `describe` carries as
+`x-maelys-guide`, without its `version`; `docs/user-guide.md` gives its
+members, the three marks its prose may carry and every refusal. `Program`
+raises `ValueError`, with the message of the C catalog validation, on a
+guide that breaks one of those rules, and keeps the checked guide as
+`program.user_guide`. `guide=` stays the line under the program's name.
 
 The language is resolved as in C (`docs/command-conventions.md`, "Languages
 of human text"): `--lang TAG` (`invocation.lang`), then `MAELYS_CLI_LANG`,

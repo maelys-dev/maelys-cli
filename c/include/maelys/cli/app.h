@@ -112,6 +112,14 @@ typedef struct maelys_cli_app {
      * `--lang` or a locale naming its canonical language, `C` included,
      * gives that language. A tag of the form language[-Script][-REGION]. */
     const char *canonical_language;
+    /* How the program is used, for the people who use it (catalog.h,
+     * docs/user-guide.md): a description, a start, the product's sections
+     * and its notes on commands, rendered by the help, the manual page and
+     * the MDX page, and carried by the catalog form of describe as
+     * `x-maelys-guide`. NULL for none: the three are then what they were.
+     * `summary` stays the line under the program's name and
+     * `agent_guidance` the text for agents; the guide replaces neither. */
+    const maelys_cli_guide_t *user_guide;
 } maelys_cli_app_t;
 
 typedef struct maelys_cli_context {

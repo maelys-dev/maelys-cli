@@ -229,6 +229,37 @@ the words a shell would read otherwise (`$HOME` is shown `'$HOME'`). `help
 COMMAND_ID` shows them and `describe` lists them, except in its summary.
 Write them here, not in a README.
 
+Say how the program is used, for the people who use it, in a user guide:
+`.user_guide = &guide` in `maelys_cli_app_t`, a `maelys_cli_guide_t` with
+`.description` (a `NULL`-terminated array of paragraphs, the first standing
+alone), `MAELYS_CLI_GUIDE_START(steps)`, `MAELYS_CLI_GUIDE_SECTIONS(sections)`
+and `MAELYS_CLI_GUIDE_COMMANDS(commands)`, every part optional. A step is
+`{MAELYS_CLI_GUIDE_STEP("Plan a note."), .example = "note.write#plan",
+.result = "No file is created."}`: it names an example of the catalog by
+`COMMAND_ID#KEY`, the key being `.key = "plan"` on that example, and never
+copies its words; a step that shows a file or an output instead takes
+`.literal = {MAELYS_CLI_GUIDE_LITERAL_FILE(path, language, text)}`,
+`MAELYS_CLI_GUIDE_LITERAL_INPUT(language, text)` or
+`MAELYS_CLI_GUIDE_LITERAL_OUTPUT(text)`. A section is
+`{MAELYS_CLI_GUIDE_SECTION("plans", "Plans and applications", blocks)}`,
+its blocks one of `MAELYS_CLI_GUIDE_PARAGRAPH(text)`,
+`MAELYS_CLI_GUIDE_DEFINITION(term, text)`, `MAELYS_CLI_GUIDE_KEYS(keys, text)`,
+`MAELYS_CLI_GUIDE_EXAMPLE(reference)` (add `.result`),
+`MAELYS_CLI_GUIDE_FILE(path, language, text)`,
+`MAELYS_CLI_GUIDE_INPUT(language, text)`, `MAELYS_CLI_GUIDE_OUTPUT(text)`,
+`MAELYS_CLI_GUIDE_SEE_SECTION(id)` and `MAELYS_CLI_GUIDE_SEE_COMMAND(id)`.
+Notes on a command are `{MAELYS_CLI_GUIDE_COMMAND("limits"), .usage =
+paragraphs, MAELYS_CLI_GUIDE_GROUPS(groups)}`, a group being
+`{MAELYS_CLI_GUIDE_GROUP("Ceilings", names)}` with the options named
+without their dashes; such a group orders the help and is not `.group`, the
+parser's constraint. The prose of a guide may mark a `` `literal` ``, a
+`<PARAMETER>` and a `*term*`, a backslash keeping the next character as it
+is; write no roff, no JSX and no escape sequence. A product line is never
+written by hand in a guide: declare it as an example and name it. The
+catalog validation refuses a guide that breaks a rule and names the member;
+`describe` carries it as `x-maelys-guide`. `docs/user-guide.md` is the
+reference.
+
 
 ### Name a default command (optional)
 
