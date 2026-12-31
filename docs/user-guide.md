@@ -233,41 +233,92 @@ other text of the catalog.
 "x-maelys-guide": {
   "version": 1,
   "description": [
-    "maelys-hello shows what a program built on libmaelys_cli does: it greets, lists records and writes a note, and every command answers in text or in JSON.",
+    "This program shows what a program built on maelys-cli does: it greets, lists records and writes a note, and every command answers in text or in JSON.",
     "A command that changes something shows a *plan* first: what it would do, and nothing done. `--apply` does it."
   ],
   "start": [
-    {"text": "Greet someone.", "example": "greet#first",
-     "result": "It prints `Hello, Ada!`."},
-    {"text": "Plan a note.", "example": "note.write#plan",
-     "result": "It says what it would write. No file is created."},
-    {"text": "Write it.", "example": "note.write#apply",
-     "result": "The file holds `hello`."}
+    {
+      "text": "Greet someone.",
+      "example": "greet#first",
+      "result": "The greeting is `Hello, Ada!`."
+    },
+    {
+      "text": "Plan a note.",
+      "example": "note.write#plan",
+      "result": "It says what it would write. No file is created."
+    },
+    {
+      "text": "Write it.",
+      "example": "note.write#apply",
+      "result": "The file holds `hello`."
+    }
   ],
   "sections": [
-    {"id": "plans", "title": "Plans and applications", "blocks": [
-      {"kind": "definition", "term": "plan",
-       "text": "What a command would change, shown before anything changes."},
-      {"kind": "example", "example": "note.write#plan"},
-      {"kind": "literal", "role": "output",
-       "text": "Plan only; add --apply to write the note.\n"},
-      {"kind": "see", "command": "note.write"}
-    ]},
-    {"id": "json", "title": "Reading the answers in JSON", "blocks": [
-      {"kind": "paragraph",
-       "text": "`--format json` gives one object; `--format jsonl` gives one object per record."},
-      {"kind": "example", "example": "list#first-two",
-       "result": "Two lines, each a record."},
-      {"kind": "see", "section": "plans"}
-    ]}
+    {
+      "id": "plans",
+      "title": "Plans and applications",
+      "blocks": [
+        {
+          "kind": "definition",
+          "term": "plan",
+          "text": "What a command would change, shown before anything changes."
+        },
+        {
+          "kind": "example",
+          "example": "note.write#plan",
+          "result": "Nothing is written until `--apply` is added."
+        },
+        {
+          "kind": "see",
+          "command": "note.write"
+        }
+      ]
+    },
+    {
+      "id": "json",
+      "title": "Reading the answers in JSON",
+      "blocks": [
+        {
+          "kind": "paragraph",
+          "text": "`--format json` gives one object; `--format jsonl` gives one object per record."
+        },
+        {
+          "kind": "example",
+          "example": "list#first-two",
+          "result": "Two lines, each a record."
+        },
+        {
+          "kind": "see",
+          "section": "plans"
+        }
+      ]
+    }
   ],
   "commands": [
-    {"command": "limits",
-     "usage": ["Every option is optional and is echoed with the type the catalog gives it. `--strict` needs `--level`; `--lenient` excludes it."],
-     "groups": [
-       {"title": "Ceilings", "options": ["--memory", "--wall-time"]},
-       {"title": "Checks", "options": ["--level", "--strict", "--lenient", "--digest"]}
-     ]}
+    {
+      "command": "limits",
+      "usage": [
+        "Every option is optional and is echoed with the type the catalog gives it. `--strict` needs `--level`; `--lenient` excludes `--strict`."
+      ],
+      "groups": [
+        {
+          "title": "Ceilings",
+          "options": [
+            "--memory",
+            "--wall-time"
+          ]
+        },
+        {
+          "title": "Checks",
+          "options": [
+            "--level",
+            "--strict",
+            "--lenient",
+            "--digest"
+          ]
+        }
+      ]
+    }
   ]
 }
 ```
@@ -352,19 +403,18 @@ and in its order: USAGE, the paragraph of the default command, COMMANDS,
 GLOBAL OPTIONS, AGENTS. The sections of the guide are not in the help: they
 are the manual's.
 
-Expected for `maelys-hello --help`, at 80 columns (the first 20 lines; what
-follows is the help of today):
+`maelys-hello --help`, at 80 columns (what follows is the help of before):
 
 ```text
 maelys-hello 0.1.0 - reference CLI built on libmaelys_cli
 
-maelys-hello shows what a program built on libmaelys_cli does: it greets, lists
+This program shows what a program built on maelys-cli does: it greets, lists
 records and writes a note, and every command answers in text or in JSON.
 
 GETTING STARTED
   1. Greet someone.
        maelys-hello greet Ada
-     It prints Hello, Ada!.
+     The greeting is Hello, Ada!.
   2. Plan a note.
        maelys-hello note write /tmp/note.txt --content hello
      It says what it would write. No file is created.
@@ -375,6 +425,7 @@ GETTING STARTED
 USAGE
   maelys-hello COMMAND [OPERANDS] [options]
   maelys-hello help COMMAND  one command, its options and examples
+  maelys-hello help FAMILY   the commands of one family
   ...
 ```
 
@@ -387,7 +438,7 @@ with its options in the order the group names them, then the options in no
 group under `Other options`, in the order the command declares them. One
 column serves them all.
 
-Expected for `maelys-hello limits --help`:
+`maelys-hello limits --help`:
 
 ```text
 USAGE
@@ -396,7 +447,7 @@ USAGE
 Echo typed option values.
 
 Every option is optional and is echoed with the type the catalog gives it.
---strict needs --level; --lenient excludes it.
+--strict needs --level; --lenient excludes --strict.
 
 EXAMPLES
   maelys-hello limits --level high --memory 512M --tag build --tag nightly
@@ -442,28 +493,34 @@ Literals are bold, parameters italic, definitions and shortcuts are tagged
 paragraphs, a line to copy is never filled or hyphenated, and a text that
 starts with a dot or a quote, or holds a backslash, reaches roff protected.
 
-Expected for `maelys-hello`, rendered as text:
+The page of `maelys-hello`, rendered as text:
 
 ```text
 GETTING STARTED
-       1. Greet someone.
+       1.  Greet someone.
 
-              maelys-hello greet Ada
+               maelys-hello greet Ada
 
-          It prints Hello, Ada!.
+           The greeting is Hello, Ada!.
 
-       2. Plan a note.
+       2.  Plan a note.
 
-              maelys-hello note write /tmp/note.txt --content hello
+               maelys-hello note write /tmp/note.txt --content hello
 
-          It says what it would write. No file is created.
+           It says what it would write. No file is created.
+
+       3.  Write it.
+
+               maelys-hello note write /tmp/note.txt --content hello --apply
+
+           The file holds hello.
 
 PLANS AND APPLICATIONS
        plan   What a command would change, shown before anything changes.
 
-              maelys-hello note write /tmp/note.txt --content hello
+           maelys-hello note write /tmp/note.txt --content hello
 
-              Plan only; add --apply to write the note.
+       Nothing is written until --apply is added.
 
        See maelys-hello note write under COMMANDS.
 ```
@@ -480,7 +537,7 @@ paragraph that starts with `import` or `export` is not a statement of the
 module. A literal is a fence longer than any it holds. `--body-only` writes
 no level-1 heading, no frontmatter and no import.
 
-Expected for `--format mdx --body-only`:
+`maelys-cli-man --format mdx --body-only maelys-hello`:
 
 ````mdx
 ## Getting started
@@ -491,7 +548,23 @@ Expected for `--format mdx --body-only`:
    maelys-hello greet Ada
    ```
 
-   It prints `Hello, Ada!`.
+   The greeting is `Hello, Ada!`.
+
+2. Plan a note.
+
+   ```sh
+   maelys-hello note write /tmp/note.txt --content hello
+   ```
+
+   It says what it would write. No file is created.
+
+3. Write it.
+
+   ```sh
+   maelys-hello note write /tmp/note.txt --content hello --apply
+   ```
+
+   The file holds `hello`.
 
 <a id="plans"></a>
 
@@ -503,9 +576,7 @@ Expected for `--format mdx --body-only`:
 maelys-hello note write /tmp/note.txt --content hello
 ```
 
-```text
-Plan only; add --apply to write the note.
-```
+Nothing is written until `--apply` is added.
 
 See [`maelys-hello note write`](#command.note.write) under COMMANDS.
 ````
@@ -529,9 +600,12 @@ runtimes already meet:
 - Each runtime tests the same accepted guide and the same refusals, with
   the same sentences: `c/tests/test_app.c`, `python/tests/test_maelys_cli.py`
   and `typescript/tests/guide.test.mjs`.
-- `maelys-hello`, which C, Python and Node already share, will declare the
-  guide the expected renderings of this page are taken from, once the
-  renderings read a guide: it is the example a product copies.
+- `maelys-hello`, the reference program of the three runtimes
+  (`c/examples/hello/main.c`, `python/examples/hello.py`,
+  `typescript/examples/hello.mjs`), declares the guide shown on this page,
+  word for word in the three: it is the example a product copies, and the
+  renderings above are what it writes. `make typescript-parity-check`
+  compares the three declarations.
 
 Nothing of a real product, its machines, its paths or its texts, is in any
 of them.

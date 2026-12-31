@@ -101,7 +101,7 @@ check "help asked of a hidden command names it" '[ "$code" = 0 ] && printf "%s" 
 run help-hidden-flag "$hello" __complete --help --json --compact
 check "--help after a hidden command names it too" '[ "$code" = 0 ] && printf "%s" "$out" | grep -q "\"commands\":\[\"complete.candidates\"\]"'
 run describe-examples "$hello" describe note.write --format json --compact
-check "describe COMMAND_ID carries them, one word per element" '[ "$code" = 0 ] && printf "%s" "$out" | grep -q "\"examples\":\[{\"words\":\[\"note\",\"write\",\"/tmp/note.txt\",\"--content\",\"hello\"\],\"summary\":\"Plan the note: nothing is written.\"}"'
+check "describe COMMAND_ID carries them, one word per element" '[ "$code" = 0 ] && printf "%s" "$out" | grep -q "\"examples\":\[{\"words\":\[\"note\",\"write\",\"/tmp/note.txt\",\"--content\",\"hello\"\],\"summary\":\"Plan the note: nothing is written.\",\"x-maelys-key\":\"plan\"}"'
 run describe-summary-examples "$hello" describe --summary --format json --compact
 check "the summary omits them" '[ "$code" = 0 ] && ! printf "%s" "$out" | grep -q "\"examples\""'
 run help-not-family "$hello" note

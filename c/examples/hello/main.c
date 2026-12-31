@@ -317,9 +317,9 @@ static const maelys_cli_operand_t image_operands[] = {
 
 /* Examples: real invocations, which the catalog validation parses at
  * startup. python/examples/hello.py declares the same ones for the commands
- * the two share. */
+ * the two share. A key names an example for the user guide below. */
 static const maelys_cli_example_t greet_examples[] = {
-    {MAELYS_CLI_EXAMPLE("greet Ada", "Greet Ada.")},
+    {MAELYS_CLI_EXAMPLE("greet Ada", "Greet Ada."), .key = "first"},
     {MAELYS_CLI_EXAMPLE("greet Ada --shout --times 2", "Greet her twice, in capitals.")},
 };
 static const maelys_cli_example_t limits_examples[] = {
@@ -328,13 +328,13 @@ static const maelys_cli_example_t limits_examples[] = {
 };
 static const maelys_cli_example_t note_examples[] = {
     {MAELYS_CLI_EXAMPLE("note write /tmp/note.txt --content hello",
-     "Plan the note: nothing is written.")},
+     "Plan the note: nothing is written."), .key = "plan"},
     {MAELYS_CLI_EXAMPLE("note write /tmp/note.txt --content hello --apply",
-     "Write it.")},
+     "Write it."), .key = "apply"},
 };
 static const maelys_cli_example_t list_examples[] = {
     {MAELYS_CLI_EXAMPLE("list --limit 2 --format jsonl",
-     "The first two records, one JSON object per line.")},
+     "The first two records, one JSON object per line."), .key = "first-two"},
 };
 static const maelys_cli_example_t run_examples[] = {
     {MAELYS_CLI_EXAMPLE("run /bin/echo hello", "Run a program and relay its output.")},
@@ -343,6 +343,58 @@ static const maelys_cli_example_t run_examples[] = {
 static const maelys_cli_example_t image_examples[] = {
     {MAELYS_CLI_EXAMPLE("image inspect --platform linux/arm64",
      "Hand `inspect --platform linux/arm64` to the helper.")},
+};
+
+/* The user guide (docs/user-guide.md): how the program is used, said once
+ * and rendered by the help, the manual page and the MDX page. It names the
+ * examples above by their keys and copies no command line.
+ * python/examples/hello.py and typescript/examples/hello.mjs declare the
+ * same guide, word for word. */
+static const char *const guide_description[] = {
+    "This program shows what a program built on maelys-cli does: it greets, lists records and writes a note, and every command answers in text or in JSON.",
+    "A command that changes something shows a *plan* first: what it would do, and nothing done. `--apply` does it.",
+    NULL};
+static const maelys_cli_guide_step_t guide_start[] = {
+    {MAELYS_CLI_GUIDE_STEP("Greet someone."), .example = "greet#first",
+     .result = "The greeting is `Hello, Ada!`."},
+    {MAELYS_CLI_GUIDE_STEP("Plan a note."), .example = "note.write#plan",
+     .result = "It says what it would write. No file is created."},
+    {MAELYS_CLI_GUIDE_STEP("Write it."), .example = "note.write#apply",
+     .result = "The file holds `hello`."},
+};
+static const maelys_cli_guide_block_t guide_plans[] = {
+    {MAELYS_CLI_GUIDE_DEFINITION("plan",
+     "What a command would change, shown before anything changes.")},
+    {MAELYS_CLI_GUIDE_EXAMPLE("note.write#plan"),
+     .result = "Nothing is written until `--apply` is added."},
+    {MAELYS_CLI_GUIDE_SEE_COMMAND("note.write")},
+};
+static const maelys_cli_guide_block_t guide_json[] = {
+    {MAELYS_CLI_GUIDE_PARAGRAPH(
+     "`--format json` gives one object; `--format jsonl` gives one object per record.")},
+    {MAELYS_CLI_GUIDE_EXAMPLE("list#first-two"), .result = "Two lines, each a record."},
+    {MAELYS_CLI_GUIDE_SEE_SECTION("plans")},
+};
+static const maelys_cli_guide_section_t guide_sections[] = {
+    {MAELYS_CLI_GUIDE_SECTION("plans", "Plans and applications", guide_plans)},
+    {MAELYS_CLI_GUIDE_SECTION("json", "Reading the answers in JSON", guide_json)},
+};
+static const char *const guide_limits_usage[] = {
+    "Every option is optional and is echoed with the type the catalog gives it. `--strict` needs `--level`; `--lenient` excludes `--strict`.",
+    NULL};
+static const char *const guide_limits_ceilings[] = {"memory", "wall-time", NULL};
+static const char *const guide_limits_checks[] = {"level", "strict", "lenient", "digest", NULL};
+static const maelys_cli_guide_group_t guide_limits_groups[] = {
+    {MAELYS_CLI_GUIDE_GROUP("Ceilings", guide_limits_ceilings)},
+    {MAELYS_CLI_GUIDE_GROUP("Checks", guide_limits_checks)},
+};
+static const maelys_cli_guide_command_t guide_commands[] = {
+    {MAELYS_CLI_GUIDE_COMMAND("limits"), .usage = guide_limits_usage,
+     MAELYS_CLI_GUIDE_GROUPS(guide_limits_groups)},
+};
+static const maelys_cli_guide_t user_guide = {
+    .description = guide_description, MAELYS_CLI_GUIDE_START(guide_start),
+    MAELYS_CLI_GUIDE_SECTIONS(guide_sections), MAELYS_CLI_GUIDE_COMMANDS(guide_commands),
 };
 
 static const maelys_cli_command_t commands[] = {
@@ -381,6 +433,7 @@ int main(int argc, char **argv) {
         .summary = "reference CLI built on libmaelys_cli",
         .commands = commands,
         .command_count = MAELYS_CLI_COUNT(commands),
+        .user_guide = &user_guide,
     };
     return maelys_cli_main(&app, argc, argv);
 }

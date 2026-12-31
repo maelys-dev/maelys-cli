@@ -79,7 +79,9 @@ enforced by its conformance kit in `make check`; how this framework
 implements it is in [docs/command-conventions.md](docs/command-conventions.md),
 what it adds for agents in [docs/agent-cli.md](docs/agent-cli.md), the
 external command model in [docs/extensions.md](docs/extensions.md) and the
-ABI policy in [docs/abi.md](docs/abi.md). The generated reference of the
+ABI policy in [docs/abi.md](docs/abi.md). How a product says once how it is
+used, for its help, its manual page and its MDX page to render, is in
+[docs/user-guide.md](docs/user-guide.md). The generated reference of the
 bundled programs is [docs/cli.md](docs/cli.md).
 
 ## Writing a product CLI
