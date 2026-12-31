@@ -134,3 +134,42 @@ test('a guide that breaks a rule is refused when the program is built, in the wo
   assert.throws(() => program(undefined, null, [cli.example('pick bash', 'Pick bash.', 'First')]), /has an example whose key 'First' is not \[a-z\]\[a-z0-9-\]\*/);
   assert.throws(() => program(undefined, null, [cli.example('pick bash', 'Pick bash.', 'one'), cli.example('pick zsh', 'Pick zsh.', 'one')]), /has two examples with the key 'one'/);
 });
+
+// The text for agents (C: maelys_cli_app_t.agent_guidance) and the tables of translations, which a manual page
+// reads beside the contract, as python/tests/test_maelys_cli.py tests them.
+const GUIDANCE = 'STORE\n  The store lives in ~/.local/share/prog and this sentence is long enough to pass the width of a line so that it folds under its own indentation.\n\nLast line.\n';
+const small = options => new cli.Program('prog', 'P', '1', [cli.read('a', 'a', 'A.', () => ({ data: {} }))], options);
+const run = async (target, ...words) => {
+  let out = '';
+  const write = process.stdout.write.bind(process.stdout);
+  process.stdout.write = chunk => { out += chunk; return true; };
+  const saved = { ...process.env };
+  for (const name of ['MAELYS_CLI_FORMAT', 'MAELYS_CLI_LANG', 'LC_ALL', 'LC_MESSAGES', 'LANG']) delete process.env[name];
+  try { assert.equal(await target.main(words), 0); } finally { process.stdout.write = write; Object.assign(process.env, saved); }
+  return out;
+};
+
+test('the text for agents closes the general help, and describe carries it with the translations', async () => {
+  const target = small({ agentGuidance: GUIDANCE, translations: { fr: { [GUIDANCE]: 'DÉPÔT\n  Ici.\n' } } });
+  const help = await run(target, '--help');
+  assert(help.endsWith('never from this text.\n\nSTORE\n'
+    + '  The store lives in ~/.local/share/prog and this sentence is long enough to\n'
+    + '  pass the width of a line so that it folds under its own indentation.\n\nLast line.\n'), help);
+  assert((await run(target, '--help', '--lang', 'fr')).endsWith('\n\nDÉPÔT\n  Ici.\n'));
+  assert(!(await run(target, 'help', 'a')).includes('STORE'));
+  const data = JSON.parse(await run(target, 'describe', '--format', 'json')).data;
+  assert.equal(data['x-maelys-guidance'], GUIDANCE);
+  assert.deepEqual(data['x-maelys-translations'], { version: 1, canonical: 'en', languages: { fr: { [GUIDANCE]: 'DÉPÔT\n  Ici.\n' } } });
+  const summary = JSON.parse(await run(target, 'describe', '--summary', '--format', 'json')).data;
+  assert(!('x-maelys-guidance' in summary) && !('x-maelys-translations' in summary));
+  // None declared: the help ends on AGENTS and describe says nothing of either.
+  const plain = small({});
+  assert((await run(plain, '--help')).endsWith('never from this text.\n'));
+  const bare = JSON.parse(await run(plain, 'describe', '--format', 'json')).data;
+  assert(!('x-maelys-guidance' in bare) && !('x-maelys-translations' in bare));
+  // A canonical language of its own is said, tables or not, as C and Python say it.
+  assert.deepEqual(JSON.parse(await run(small({ canonicalLanguage: 'fr' }), 'describe', '--format', 'json')).data['x-maelys-translations'],
+    { version: 1, canonical: 'fr', languages: {} });
+  for (const agentGuidance of ['A\ttab.', 'Bell\x07.', 3])
+    assert.throws(() => small({ agentGuidance }), /agent guidance is lines of text/);
+});

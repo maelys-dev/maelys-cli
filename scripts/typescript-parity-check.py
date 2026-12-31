@@ -126,14 +126,20 @@ for program in defaults:
     data = run(program, ["describe"])[1]["data"]
     keys = {command["id"]: [example.get("x-maelys-key") for example in command.get("examples", [])]
             for command in data["commands"] if command["id"] in ("show", "list", "save", "watch")}
-    guides.append((data.get("x-maelys-guide"), keys))
-if guides[0][0] is None or guides[1:] != [guides[0]] * 2:
+    # With it, what a manual page reads beside the contract: the line under the name, the text for agents and
+    # the product's tables of translations.
+    guides.append((data.get("x-maelys-guide"), keys, data.get("x-maelys-summary"), data.get("x-maelys-guidance"),
+                   data.get("x-maelys-translations")))
+if None in guides[0] or guides[1:] != [guides[0]] * 2:
     differing = next((index for index in (1, 2) if guides[index] != guides[0]), 0)
-    raise SystemExit("typescript-parity: x-maelys-guide or the keys of the examples differ between C and "
+    member = next((name for name, left, right in zip(
+        ("x-maelys-guide", "the keys of the examples", "x-maelys-summary", "x-maelys-guidance",
+         "x-maelys-translations"), guides[0], guides[differing]) if left != right or left is None), "a member")
+    raise SystemExit("typescript-parity: " + member + " differs between C and "
                      + ("C itself, which declares none", "Python", "Node")[differing] + ": " + repr(guides[differing]))
 for program in defaults:
     for words in (["describe", "--summary"], ["describe", "show"], ["describe", "--summary", "--prefix", "show"]):
         if "x-maelys-guide" in run(program, words)[1]["data"]:
             raise SystemExit("typescript-parity: " + repr(words) + " carries the guide, which the catalog form alone does")
 print("typescript-parity: ok (" + str(count) + " three-runtime cases, " + str(helps) + " help texts, one user "
-      "guide, typed declarations, absent/existing-file fingerprints)")
+      "guide with the extension members a manual reads, typed declarations, absent/existing-file fingerprints)")

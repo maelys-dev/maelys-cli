@@ -152,6 +152,10 @@ export type ProgramOptions = {
   // How the program is used, for the people who use it (docs/user-guide.md): the object the catalog form of
   // describe carries as x-maelys-guide, without its version. `guide` above stays the line under the name.
   userGuide?: UserGuide;
+  // Text appended to the general help, for agents and for what a product adds to that screen (C:
+  // maelys_cli_app_t.agent_guidance). Each of its lines is a paragraph, wrapped at that line's own indentation;
+  // a blank line stays a blank line. The manual page writes it under NOTES, from x-maelys-guidance.
+  agentGuidance?: string;
   translations?: Record<string, Record<string, string>>;
   text?: Record<string, (data: Json) => string>;
 };
@@ -174,6 +178,7 @@ export class Program {
       parseValue(lang, tag, "Translation language", "");
       if (!table || typeof table !== "object" || Object.values(table).some(v => typeof v !== "string" || /[\x00-\x08\x0b-\x1f\x7f]/.test(v))) throw new TypeError("Invalid translation table.");
     }
+    if (options.agentGuidance !== undefined && (typeof options.agentGuidance !== "string" || /[\x00-\x09\x0b-\x1f\x7f]/.test(options.agentGuidance))) throw new TypeError("Catalog agent guidance is lines of text, without a control character.");
     this.humanLanguage = this.canonicalLanguage;
     this.catalog = (structuredClone(builtins.commands) as unknown as Command[]).map(command => ({ ...command, handler: i => this.builtin(command.id, i) }));
     for (const command of commands) {
@@ -299,6 +304,16 @@ export class Program {
     // The options every command takes, whole: a human reads them here and nowhere else.
     out.push("", tr("GLOBAL OPTIONS"), ...options(this.globalOptions), "", tr("AGENTS"),
       paragraph(trf("Run '%s describe --summary --format json' first, and build every line from its input, never from this text.", this.program)));
+    // The product's own sections close the screen (C: catalog_help_text): each line a paragraph wrapped at its own
+    // indentation, one the width cannot hold not being kept.
+    if (this.options.agentGuidance) {
+      const lines = tr(this.options.agentGuidance).split("\n");
+      if (lines.at(-1) === "") lines.pop();
+      out.push("", ...lines.map(line => {
+        const text = line.replace(/^ +/, ""), indent = line.length - text.length, margin = indent < Math.floor(width / 2) ? indent : 0;
+        return text ? " ".repeat(margin) + fold(text, margin, margin, width) : "";
+      }));
+    }
     return out.join("\n") + "\n";
   }
   // The help of one command: its usage, what it is for and what it changes, its examples, then its operands
@@ -344,7 +359,12 @@ export class Program {
       } else if (operand !== undefined) commands = [this.commandById(String(operand))];
       data.kind = operand !== undefined ? "command" : summary ? "summary" : "catalog";
       data.commands = commands.map(c => descriptor(c, summary && operand === undefined));
-      if (data.kind === "catalog") { data.globalOptions = this.globalOptions; data.invariants = builtins.invariants; data.output = builtins.output; data["x-maelys-summary"] = this.options.guide ?? this.product; if (this.userGuide) data["x-maelys-guide"] = { version: 1, ...this.userGuide } as unknown as Schema; }
+      if (data.kind === "catalog") { data.globalOptions = this.globalOptions; data.invariants = builtins.invariants; data.output = builtins.output; data["x-maelys-summary"] = this.options.guide ?? this.product;
+        // The guidance, prose and never a source of command lines; and the product's languages, for a manual page
+        // in each: its tables as it declares them, under a version of their own (C: describe_translations).
+        if (this.options.agentGuidance) data["x-maelys-guidance"] = this.options.agentGuidance;
+        if (Object.keys(this.options.translations ?? {}).length || this.canonicalLanguage !== "en") data["x-maelys-translations"] = { version: 1, canonical: this.canonicalLanguage, languages: this.options.translations ?? {} };
+        if (this.userGuide) data["x-maelys-guide"] = { version: 1, ...this.userGuide } as unknown as Schema; }
       return { data: data as Json };
     }
     if (id === "help") {

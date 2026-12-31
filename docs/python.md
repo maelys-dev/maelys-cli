@@ -159,6 +159,16 @@ raises `ValueError`, with the message of the C catalog validation, on a
 guide that breaks one of those rules, and keeps the checked guide as
 `program.user_guide`. `guide=` stays the line under the program's name.
 
+`Program(..., agent_guidance="...")` declares the text that closes the
+general help, for agents and for what a product adds to that screen (C:
+`maelys_cli_app_t.agent_guidance`). Each of its lines is a paragraph: the
+help wraps it to its width at that line's own indentation, so a paragraph
+is written on one line, however long, and a blank line stays a blank line.
+A table translates it whole, the text being its own key. The catalog form
+of `describe` carries it as `x-maelys-guidance`, which the manual page
+writes under NOTES. `Program` raises `ValueError` on a text that holds a
+control character other than a newline.
+
 The language is resolved as in C (`docs/command-conventions.md`, "Languages
 of human text"): `--lang TAG` (`invocation.lang`), then `MAELYS_CLI_LANG`,
 then `LC_ALL`, `LC_MESSAGES` and `LANG`, the first one set deciding alone,

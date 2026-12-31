@@ -2136,6 +2136,41 @@ class UserGuide(unittest.TestCase):
             self.assertIn(detail, str(raised.exception))
 
 
+class AgentGuidance(unittest.TestCase):
+    """The text for agents (C: maelys_cli_app_t.agent_guidance): it closes the general help, each line a
+    paragraph wrapped at its own indentation, and describe carries it as x-maelys-guidance."""
+    GUIDANCE = ("STORE\n  The store lives in ~/.local/share/prog and this sentence is long enough to pass the width "
+                "of a line so that it folds under its own indentation.\n\nLast line.\n")
+
+    def program(self, **keywords: object) -> cli.Program:
+        return cli.Program("prog", "P", "1", [cli.read("a", "a", "A.", lambda i: ({}, 0))], **keywords)
+
+    def test_help_and_describe(self) -> None:
+        program = self.program(agent_guidance=self.GUIDANCE, translations={"fr": {self.GUIDANCE: "DÉPÔT\n  Ici.\n"}})
+        _, out, _ = run_in(program, "--help")
+        self.assertTrue(out.endswith(
+            "never from this text.\n\nSTORE\n"
+            "  The store lives in ~/.local/share/prog and this sentence is long enough to\n"
+            "  pass the width of a line so that it folds under its own indentation.\n\nLast line.\n"), out)
+        # In the language asked for when a table translates it, whole.
+        self.assertTrue(run_in(program, "--help", "--lang", "fr")[1].endswith("\n\nDÉPÔT\n  Ici.\n"))
+        # The help of a command does not carry it.
+        self.assertNotIn("STORE", run_in(program, "help", "a")[1])
+        data = json.loads(run_in(program, "describe", "--format", "json")[1])["data"]
+        self.assertEqual(data["x-maelys-guidance"], self.GUIDANCE)
+        self.assertNotIn("x-maelys-guidance", json.loads(run_in(program, "describe", "--summary", "--format", "json")[1])["data"])
+        # None declared: the help ends on AGENTS and describe says nothing of it.
+        plain = self.program()
+        self.assertTrue(run_in(plain, "--help")[1].endswith("never from this text.\n"))
+        self.assertNotIn("x-maelys-guidance", json.loads(run_in(plain, "describe", "--format", "json")[1])["data"])
+
+    def test_refusals(self) -> None:
+        for guidance in ("A\ttab.", "Bell\a.", 3):
+            with self.assertRaises(ValueError) as raised:
+                self.program(agent_guidance=guidance)
+            self.assertIn("agent guidance is lines of text", str(raised.exception))
+
+
 class CallableParentCompletion(unittest.TestCase):
     def test_parent_keeps_visible_child_words_and_unique_operand_choices(self):
         reply = lambda invocation: ({}, 0)
