@@ -1601,7 +1601,54 @@ def constraint(kind: str, *options: str) -> dict:
     return {"kind": kind, "options": list(options)}
 
 
-def example(words: str, summary: str) -> dict:
+# ---- the user guide (docs/user-guide.md; C: validate_guide) -----------------------------
+_GUIDE_NAME = re.compile(r"[a-z][a-z0-9-]*\Z")
+_GUIDE_LANGUAGE = re.compile(r"[a-z][a-z0-9+-]*\Z")
+_GUIDE_ROLES = ("file", "input", "output")
+# For each kind of block, the members it requires and the members it may have beside them.
+_GUIDE_BLOCKS = {"paragraph": (("text",), ()), "definition": (("term", "text"), ()),
+                 "keys": (("keys", "text"), ()), "example": (("example",), ("result",)),
+                 "literal": ((), ("role", "text", "language", "title")), "see": ((), ("section", "command"))}
+
+
+def _guide_marks(text: str) -> "tuple[Optional[str], list]":
+    """The marks of a prose text of a guide (C: guide_marks): `literal`, <PARAMETER>, *term*, a backslash
+    keeping the next character as it is. Returns what is wrong with them, or None, and the literals and
+    parameters the text carries, sorted: what a translation has to carry too, each as many times. Inside a
+    literal everything is literal; a parameter and a term hold no other mark."""
+    spans, at = [], 0
+    while at < len(text):
+        character = text[at]
+        if character == "\\":
+            if at + 1 == len(text):
+                return "ends with a backslash that keeps no character", []
+            at += 2
+            continue
+        if character not in "`<*":
+            at += 1
+            continue
+        close, end = (">" if character == "<" else character), at + 1
+        while end < len(text) and text[end] != close:
+            if text[end] == "\\":
+                if end + 1 == len(text):
+                    return "ends with a backslash that keeps no character", []
+                end += 1
+            elif character != "`" and text[end] in "`<*":
+                return "holds a mark inside a mark", []
+            end += 1
+        if end >= len(text):
+            return {"`": "opens a literal with a backtick that does not close",
+                    "<": "opens a parameter with '<' that does not close",
+                    "*": "opens a term with '*' that does not close"}[character], []
+        if end == at + 1:
+            return "holds an empty mark", []
+        if character != "*":
+            spans.append(("L" if character == "`" else "P") + text[at + 1:end])
+        at = end + 1
+    return None, sorted(spans)
+
+
+def example(words: str, summary: str, key: Optional[str] = None) -> dict:
     """One example of a command, for `examples=` of a declaration (spec 2.12,
     section 2; C: MAELYS_CLI_EXAMPLE). `words` is the command line without
     the program's name, starting with the command's pattern, its words
@@ -1609,12 +1656,17 @@ def example(words: str, summary: str) -> dict:
     carries values that have none. `summary` says in one sentence what that
     line does. An example is an invocation the command accepts, with real
     values; the program parses it when it is built and refuses it otherwise,
-    and nothing runs it."""
+    and nothing runs it. `key` names the example among those of its command,
+    for a user guide to refer to it as `COMMAND_ID#KEY` (C: `.key`):
+    `[a-z][a-z0-9-]*`, unique in the command."""
     if not words or not summary or _terminal_safe(words) != words or _terminal_safe(summary) != summary:
         raise ValueError("an example has words and a summary, without a control character")
     if words != words.strip(" ") or "  " in words:
         raise ValueError(f"the words of an example are separated by single spaces: {words!r}")
-    return {"words": words.split(" "), "summary": summary}
+    entry = {"words": words.split(" "), "summary": summary}
+    if key is not None:
+        entry["key"] = key
+    return entry
 
 
 def _command(identifier: str, pattern: str, purpose: str, handler: Optional[Handler], effect: Any,
@@ -3121,7 +3173,8 @@ class Program:
     def __init__(self, program: str, product: str, version: str, commands: list, guide: str = "",
                  text: Optional[dict] = None, framework: str = FRAMEWORK, static_completion: bool = True,
                  default_command: Optional[str] = None, help_palette: Optional[dict] = None,
-                 translations: Optional[dict] = None, canonical_language: Optional[str] = None) -> None:
+                 translations: Optional[dict] = None, canonical_language: Optional[str] = None,
+                 user_guide: Optional[dict] = None) -> None:
         self.program = program
         self.product = product
         self.version = version
@@ -3233,6 +3286,10 @@ class Program:
         # The examples last: parsing one needs the whole catalog.
         for command in self.catalog:
             self._check_examples(command)
+        # How the program is used, for the people who use it (C: maelys_cli_app_t.user_guide): the object
+        # the catalog form of describe carries as x-maelys-guide, without its `version`. Checked last of
+        # all, since it names commands, examples and options the catalog must already declare well.
+        self.user_guide = self._checked_guide(user_guide)
 
     @staticmethod
     def _checked_translations(translations: Optional[dict], canonical: str = CANONICAL_LANGUAGE) -> dict:
@@ -3352,6 +3409,205 @@ class Program:
     def _default(self) -> Optional[dict]:
         return self.command_by_id(self.default_command) if self.default_command is not None else None
 
+    def _guide_prose(self, where: str, text: Any) -> None:
+        """A prose text of the guide (C: guide_prose): its marks are well formed, and each translation the
+        tables give it carries its literals and its parameters."""
+        self._guide_plain(where, text)
+        wrong, spans = _guide_marks(text)
+        if wrong is not None:
+            raise ValueError(f"Catalog guide {where} {wrong}.")
+        for tag, table in self.translations.items():
+            if text not in table:
+                continue
+            wrong, translated = _guide_marks(table[text])
+            if wrong is not None:
+                raise ValueError(f"Catalog language '{tag}' translates the guide text {where} into one that "
+                                 f"{wrong}.")
+            if translated != spans:
+                raise ValueError(f"Catalog language '{tag}' translates the guide text {where} without the "
+                                 "literals and the parameters of its source, each as many times.")
+
+    @staticmethod
+    def _guide_plain(where: str, text: Any) -> None:
+        """A text of the guide shown as written: a title, a term, keys (C: guide_plain)."""
+        if not isinstance(text, str) or not text or _terminal_safe(text) != text:
+            raise ValueError(f"Catalog guide {where} is empty or holds a control character.")
+
+    @staticmethod
+    def _guide_literal(where: str, literal: dict) -> None:
+        """A literal (C: guide_literal): one of the three roles, its lines without control character, a
+        path when it is a file and for a file only, a language that is a word."""
+        role = literal.get("role")
+        if role not in _GUIDE_ROLES:
+            wrong = "has no role: a literal is a file, an input or an output"
+        elif not _translation_text_is_safe(literal.get("text")):
+            wrong = "has a text that is empty or holds a control character"
+        elif role == "file" and not (isinstance(literal.get("title"), str) and literal["title"]
+                                     and _terminal_safe(literal["title"]) == literal["title"]):
+            wrong = "is a file without the path that is its title"
+        elif role != "file" and "title" in literal:
+            wrong = "has a title, which a file alone takes"
+        elif "language" in literal and not (isinstance(literal["language"], str)
+                                            and _GUIDE_LANGUAGE.match(literal["language"])):
+            wrong = "has a language that is not [a-z][a-z0-9+-]*"
+        else:
+            return
+        raise ValueError(f"Catalog guide {where} {wrong}.")
+
+    def _guide_reference(self, where: str, reference: Any) -> None:
+        """`COMMAND_ID#KEY` names an example of a command that is shown (C: guide_example). One this build
+        cannot run may be named: whether it runs depends on the build, not on the catalog."""
+        identifier, _, key = reference.partition("#") if isinstance(reference, str) else ("", "", "")
+        command = next((item for item in self.catalog if item["id"] == identifier), None)
+        if not identifier or not key:
+            wrong = "is not COMMAND_ID#KEY"
+        elif command is None:
+            wrong = "names a command the catalog does not declare"
+        elif command["hidden"]:
+            wrong = "names a hidden command"
+        elif not any(item.get("key") == key for item in command["examples"]):
+            wrong = "names a key its command gives to no example"
+        else:
+            return
+        raise ValueError(f"Catalog guide {where} '{reference if isinstance(reference, str) else ''}' {wrong}.")
+
+    def _shown_command(self, identifier: Any) -> "tuple[Optional[dict], str]":
+        """The command a guide names, and why it cannot name it when it cannot."""
+        command = next((item for item in self.catalog if item["id"] == identifier), None)
+        return command, "the catalog does not declare" if command is None else "is hidden"
+
+    def _checked_guide(self, guide: Optional[dict]) -> Optional[dict]:
+        """The guide as describe carries it, or ValueError naming the member that breaks a rule of
+        docs/user-guide.md, in the words of the C catalog validation (validate_guide)."""
+        if guide is None:
+            return None
+        members = ("description", "start", "sections", "commands")
+        if not isinstance(guide, dict) or any(key not in members for key in guide) \
+                or any(not isinstance(guide[key], (list, tuple)) for key in guide):
+            raise ValueError("Catalog guide start, sections or commands counts entries it does not declare.")
+        description, start = list(guide.get("description", ())), list(guide.get("start", ()))
+        sections, commands = list(guide.get("sections", ())), list(guide.get("commands", ()))
+        for index, text in enumerate(description):
+            self._guide_prose(f"description[{index}]", text)
+        if not description and not start and not sections and not commands:
+            raise ValueError("Catalog guide is empty: declare a description, a start, a section or a command.")
+        for index, step in enumerate(start):
+            where = f"start[{index}]"
+            if not isinstance(step, dict) or any(key not in ("text", "example", "literal", "result") for key in step):
+                raise ValueError(f"Catalog guide {where} has a member a step does not take.")
+            self._guide_prose(f"{where}.text", step.get("text"))
+            if "example" in step and "literal" in step:
+                raise ValueError(f"Catalog guide {where} shows an example and a literal, where a step shows one.")
+            if "example" in step:
+                self._guide_reference(f"{where}.example", step["example"])
+            if "literal" in step:
+                if not isinstance(step["literal"], dict) or any(
+                        key not in ("role", "text", "language", "title") for key in step["literal"]):
+                    raise ValueError(f"Catalog guide {where}.literal has no role: a literal is a file, an input "
+                                     "or an output.")
+                self._guide_literal(f"{where}.literal", step["literal"])
+            if "result" in step:
+                self._guide_prose(f"{where}.result", step["result"])
+        identifiers: list = []
+        for index, section in enumerate(sections):
+            where = f"sections[{index}]"
+            if not isinstance(section, dict) or any(key not in ("id", "title", "blocks") for key in section) \
+                    or not isinstance(section.get("id"), str) or not _GUIDE_NAME.match(section["id"]):
+                raise ValueError(f"Catalog guide {where} has an id that is not [a-z][a-z0-9-]*.")
+            where = f"sections[{section['id']}]"
+            if section["id"] in identifiers:
+                raise ValueError(f"Catalog guide {where} is declared twice.")
+            identifiers.append(section["id"])
+            self._guide_plain(f"{where}.title", section.get("title"))
+            if not isinstance(section.get("blocks"), (list, tuple)) or not section["blocks"]:
+                raise ValueError(f"Catalog guide {where} has no block.")
+        # The blocks once every section is known: one may point to a later one.
+        for section in sections:
+            for index, block in enumerate(section["blocks"]):
+                self._check_guide_block(f"sections[{section['id']}].blocks[{index}]", block, identifiers)
+        named: list = []
+        for index, notes in enumerate(commands):
+            where = f"commands[{index}]"
+            identifier = notes.get("command") if isinstance(notes, dict) else None
+            command, why = self._shown_command(identifier)
+            if command is None or command["hidden"]:
+                raise ValueError(f"Catalog guide {where} names the command "
+                                 f"'{identifier if isinstance(identifier, str) else ''}', which {why}.")
+            where = f"commands[{identifier}]"
+            if identifier in named:
+                raise ValueError(f"Catalog guide {where} is declared twice.")
+            named.append(identifier)
+            if any(key not in ("command", "usage", "groups") for key in notes) \
+                    or not isinstance(notes.get("usage", ()), (list, tuple)) \
+                    or not isinstance(notes.get("groups", ()), (list, tuple)):
+                raise ValueError(f"Catalog guide {where} counts groups it does not declare.")
+            usage, groups = list(notes.get("usage", ())), list(notes.get("groups", ()))
+            if not usage and not groups:
+                raise ValueError(f"Catalog guide {where} says nothing: declare its usage or its groups.")
+            for position, text in enumerate(usage):
+                self._guide_prose(f"{where}.usage[{position}]", text)
+            held: list = []
+            for position, group in enumerate(groups):
+                member = f"{where}.groups[{position}]"
+                if not isinstance(group, dict) or any(key not in ("title", "options") for key in group):
+                    raise ValueError(f"Catalog guide {member} names no option.")
+                self._guide_plain(f"{member}.title", group.get("title"))
+                if not isinstance(group.get("options"), (list, tuple)) or not group["options"]:
+                    raise ValueError(f"Catalog guide {member} names no option.")
+                for name in group["options"]:
+                    option = next((item for item in command["options"] if item["long"] == name), None)
+                    if option is None or option.get("hidden"):
+                        raise ValueError(f"Catalog guide {member} names the option {name}, which "
+                                         + ("is hidden." if option is not None else "the command does not declare."))
+                    if name in held:
+                        raise ValueError(f"Catalog guide {member} names the option {name}, which a group already "
+                                         "holds.")
+                    held.append(name)
+        return {key: [dict(item) if isinstance(item, dict) else item for item in value]
+                for key, value in (("description", description), ("start", start), ("sections", sections),
+                                   ("commands", commands)) if value}
+
+    def _check_guide_block(self, where: str, block: Any, sections: list) -> None:
+        """One block of a section (C: validate_guide_block): the members of its kind, and no other."""
+        kind = block.get("kind") if isinstance(block, dict) else None
+        if kind not in _GUIDE_BLOCKS:
+            raise ValueError(f"Catalog guide {where} has no kind.")
+        required, optional = _GUIDE_BLOCKS[kind]
+        given = [key for key in block if key != "kind"]
+        if kind == "literal":
+            if any(key not in optional for key in given):
+                raise ValueError(f"Catalog guide {where} has a member its kind does not take.")
+            if not given:
+                raise ValueError(f"Catalog guide {where} lacks a member its kind requires.")
+            self._guide_literal(where, block)
+            return
+        if any(key not in block for key in required):
+            raise ValueError(f"Catalog guide {where} lacks a member its kind requires.")
+        if any(key not in required + optional for key in given):
+            raise ValueError(f"Catalog guide {where} has a member its kind does not take.")
+        if "text" in block:
+            self._guide_prose(f"{where}.text", block["text"])
+        if "term" in block:
+            self._guide_plain(f"{where}.term", block["term"])
+        if "keys" in block:
+            self._guide_plain(f"{where}.keys", block["keys"])
+        if "example" in block:
+            self._guide_reference(f"{where}.example", block["example"])
+        if "result" in block:
+            self._guide_prose(f"{where}.result", block["result"])
+        if kind == "see":
+            if ("section" in block) == ("command" in block):
+                raise ValueError(f"Catalog guide {where} points to a section or to a command, one of the two.")
+            if "section" in block:
+                if block["section"] not in sections:
+                    raise ValueError(f"Catalog guide {where} points to the section '{block['section']}', which "
+                                     "the guide does not declare.")
+            else:
+                command, why = self._shown_command(block["command"])
+                if command is None or command["hidden"]:
+                    raise ValueError(f"Catalog guide {where} points to the command '{block['command']}', which "
+                                     f"{why}.")
+
     def _check_examples(self, command: dict) -> None:
         """An example is an invocation the command accepts (spec 2.12, section
         2; C: validate_examples): it starts with the command's pattern and
@@ -3359,6 +3615,14 @@ class Program:
         parsed, never run. After the pattern of a delegate the words are the
         other executable's."""
         hidden = {item["long"] for item in command["options"] if item.get("hidden")}
+        # A key names an example for a user guide: a name, once in the command.
+        keys = [item["key"] for item in command["examples"] if "key" in item]
+        for key in keys:
+            if not isinstance(key, str) or not _GUIDE_NAME.match(key):
+                raise ValueError(f"Catalog command '{command['id']}' has an example whose key '{key}' is not "
+                                 "[a-z][a-z0-9-]*.")
+            if keys.count(key) > 1:
+                raise ValueError(f"Catalog command '{command['id']}' has two examples with the key '{key}'.")
         for item in command["examples"]:
             words = item["words"]
             spelled = " ".join(words)
@@ -3422,7 +3686,9 @@ class Program:
         if not summary and command["examples"]:
             # The summary omits them, as it omits the schema: it is the form
             # an agent pays for on every discovery (spec 2.12, section 1).
-            entry["examples"] = [{"words": list(item["words"]), "summary": item["summary"]}
+            # The key a user guide names an example by travels with it, as an extension member.
+            entry["examples"] = [{"words": list(item["words"]), "summary": item["summary"],
+                                  **({"x-maelys-key": item["key"]} if "key" in item else {})}
                                  for item in command["examples"]]
         if not summary:
             entry["outputSchema"] = command["outputSchema"]
@@ -3751,6 +4017,10 @@ class Program:
             if self.translations or self.canonical_language != CANONICAL_LANGUAGE:
                 data["x-maelys-translations"] = {"version": 1, "canonical": self.canonical_language,
                                                  "languages": self.translations}
+            # How the program is used (C: describe_guide), in the canonical language whatever the language
+            # asked for: its translations travel in the member above, each text its own key.
+            if self.user_guide is not None:
+                data["x-maelys-guide"] = {"version": 1, **self.user_guide}
             data["invariants"] = INVARIANTS
             data["output"] = {"contract": CONTRACT, "schemaVersion": SCHEMA_VERSION,
                               "stdout": "success data only; protocol streams are explicit exceptions",
