@@ -431,20 +431,23 @@ runtimes already meet:
 Nothing of a real product, its machines, its paths or its texts, is in
 either.
 
+## Decided
+
+- **The name**: `user_guide` in C and Python, `userGuide` in Node,
+  `x-maelys-guide` in `describe`.
+- **The three marks**: backticks for a literal, `<…>` for a parameter,
+  `*…*` for a term being defined.
+
 ## Open decisions
 
-1. **The name.** `user_guide` / `userGuide` / `x-maelys-guide`, as above,
-   or another word, since `guide` is taken in Python and Node.
-2. **The three marks.** Backticks, `<…>` and `*…*`, or another spelling.
-   They become a public format with version 1.
-3. **The help of a program with a guide.** Whether GETTING STARTED goes
+1. **The help of a program with a guide.** Whether GETTING STARTED goes
    before USAGE, as above, which moves the list of commands down the
    screen.
-4. **EXAMPLES in the manual page.** Dropped when a guide is declared, as
+2. **EXAMPLES in the manual page.** Dropped when a guide is declared, as
    above, or kept for the examples no section shows.
-5. **Proof of the MDX.** Compiling the page needs an MDX compiler, which
+3. **Proof of the MDX.** Compiling the page needs an MDX compiler, which
    the repository does not have: a pinned development dependency of the
    Node package, or that proof made where the site is built.
-6. **Parity of what already exists.** `agent_guidance` and
+4. **Parity of what already exists.** `agent_guidance` and
    `x-maelys-guidance` exist in C only, and Node does not write
    `x-maelys-translations`: brought to parity in this work, or left as is.
