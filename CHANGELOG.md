@@ -25,9 +25,27 @@
   titles of their groups, those in no group under `Other options`. The
   marks of the prose are taken away, the words of a literal stay on one
   line, and an example of a command this build cannot run is followed by
-  the reason. A program without a guide shows the help it showed. The
-  manual page and the MDX page do not render the guide yet. Two texts join
-  the French table.
+  the reason. A program without a guide shows the help it showed. Two
+  texts join the French table.
+- `maelys-cli-man` renders the user guide in the manual page and in MDX.
+  The page opens on what the product says: DESCRIPTION is the guide's
+  paragraphs, GETTING STARTED its steps, then its sections under their own
+  titles, then SYNTAX with the rule of the default command and the
+  reference; a command shows what the guide says of its usage, and its
+  options under the titles of their groups. The sentence of the contract
+  that opened DESCRIPTION becomes the first of NOTES. A literal is bold in
+  roff and code in MDX, a parameter italic and emphasised, a term italic
+  and strong. In MDX a section is under an anchor made of its id, which a
+  link names in every language. The tool checks the guide as the catalog
+  validation does: one that breaks a rule gives no page and stderr names
+  the member; one of a version it does not know is left out whole, with a
+  line on stderr. The page is the same from a C, a Python and a Node
+  program, in English and in French: `make man-check` compares C and
+  Python, `make typescript-parity-check` the three. A catalog without a
+  guide gives the page it gave. Three texts join the
+  French table.
+- A paragraph of an MDX page that starts with `import` or `export` is
+  written so that MDX does not read it as a statement of the module.
 - The Node runtime accepts the example of a command this build cannot run,
   as C and Python do: it refused the catalog when the program was built.
 - Python and Node programs may declare the text that closes the general

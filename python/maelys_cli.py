@@ -208,6 +208,12 @@ _FRAMEWORK_TRANSLATIONS = {
             'Au choix : %s.',
         'GETTING STARTED':
             'PREMIERS PAS',
+        'SYNTAX':
+            'SYNTAXE',
+        'See %s.':
+            'Voir %s.',
+        'See %s under COMMANDS.':
+            'Voir %s dans COMMANDES.',
         'Other options':
             'Autres options',
         "None is read: every word after '%s' goes to the other program, --help and --format included.":

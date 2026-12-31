@@ -141,5 +141,29 @@ for program in defaults:
     for words in (["describe", "--summary"], ["describe", "show"], ["describe", "--summary", "--prefix", "show"]):
         if "x-maelys-guide" in run(program, words)[1]["data"]:
             raise SystemExit("typescript-parity: " + repr(words) + " carries the guide, which the catalog form alone does")
-print("typescript-parity: ok (" + str(count) + " three-runtime cases, " + str(helps) + " help texts, one user "
+# The manual page and its MDX form are renderings of that one catalog: tools/maelys-cli-man writes the same
+# bytes from the three programs, in English and in French, guide, text for agents and translations included.
+pages = 0
+for form in ("roff", "mdx"):
+    for language in ([], ["--lang", "fr"]):
+        rendered = []
+        for program in defaults:
+            result = subprocess.run([sys.executable, "-B", str(ROOT / "tools/maelys-cli-man"), "--date", "2026-01-01",
+                                     "--format", form, *language, *map(str, program)], cwd=ROOT, env=env,
+                                    capture_output=True, text=True, timeout=60)
+            if result.returncode != 0 or not result.stdout:
+                raise SystemExit("typescript-parity: no " + form + " page from " + repr(list(map(str, program))) + ": "
+                                 + result.stderr)
+            rendered.append(result.stdout)
+        if rendered[1:] != [rendered[0]] * 2:
+            differing = next(index for index in (1, 2) if rendered[index] != rendered[0])
+            lines = next(((a, b) for a, b in zip(rendered[0].splitlines(), rendered[differing].splitlines()) if a != b),
+                         ("(one page is longer)", ""))
+            raise SystemExit("typescript-parity: the " + form + " page " + repr(language) + " differs between C and "
+                             + ("Python", "Node")[differing - 1] + ": " + repr(lines))
+        if "GETTING STARTED" not in rendered[0].upper() and "PREMIERS PAS" not in rendered[0].upper():
+            raise SystemExit("typescript-parity: the " + form + " page does not render the user guide")
+        pages += 1
+print("typescript-parity: ok (" + str(count) + " three-runtime cases, " + str(helps) + " help texts, "
+      + str(pages) + " manual pages, one user "
       "guide with the extension members a manual reads, typed declarations, absent/existing-file fingerprints)")
