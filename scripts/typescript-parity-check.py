@@ -141,6 +141,12 @@ for program in defaults:
     for words in (["describe", "--summary"], ["describe", "show"], ["describe", "--summary", "--prefix", "show"]):
         if "x-maelys-guide" in run(program, words)[1]["data"]:
             raise SystemExit("typescript-parity: " + repr(words) + " carries the guide, which the catalog form alone does")
+# The reference program declares one guide too, the example a product copies: the same in its three versions.
+hello_guides = [run(program, ["describe"])[1]["data"].get("x-maelys-guide") for program in hello]
+if hello_guides[0] is None or hello_guides[1:] != [hello_guides[0]] * 2:
+    raise SystemExit("typescript-parity: the user guide of maelys-hello differs between its three versions: "
+                     + repr(hello_guides))
+
 # The manual page and its MDX form are renderings of that one catalog: tools/maelys-cli-man writes the same
 # bytes from the three programs, in English and in French, guide, text for agents and translations included.
 pages = 0

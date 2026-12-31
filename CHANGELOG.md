@@ -44,6 +44,11 @@
   Python, `make typescript-parity-check` the three. A catalog without a
   guide gives the page it gave. Three texts join the
   French table.
+- `maelys-hello`, the reference program, declares a user guide in its three
+  versions (`c/examples/hello/main.c`, `python/examples/hello.py`,
+  `typescript/examples/hello.mjs`), word for word the same: the example a
+  product copies. Its Node version gains the examples of `limits`,
+  `note write` and `list` that the two others declared.
 - A paragraph of an MDX page that starts with `import` or `export` is
   written so that MDX does not read it as a statement of the module.
 - The Node runtime accepts the example of a command this build cannot run,

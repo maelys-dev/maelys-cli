@@ -1213,7 +1213,8 @@
               "words": [
                 "greet",
                 "Ada"
-              ]
+              ],
+              "x-maelys-key": "first"
             },
             {
               "summary": "Greet her twice, in capitals.",
@@ -1518,7 +1519,8 @@
                 "/tmp/note.txt",
                 "--content",
                 "hello"
-              ]
+              ],
+              "x-maelys-key": "plan"
             },
             {
               "summary": "Write it.",
@@ -1529,7 +1531,8 @@
                 "--content",
                 "hello",
                 "--apply"
-              ]
+              ],
+              "x-maelys-key": "apply"
             }
           ],
           "exitCodes": {
@@ -1678,7 +1681,8 @@
                 "2",
                 "--format",
                 "jsonl"
-              ]
+              ],
+              "x-maelys-key": "first-two"
             }
           ],
           "exitCodes": {
@@ -2119,6 +2123,97 @@
       "product": "Maelys Hello",
       "program": "maelys-hello",
       "schemaVersion": 1,
+      "x-maelys-guide": {
+        "commands": [
+          {
+            "command": "limits",
+            "groups": [
+              {
+                "options": [
+                  "--memory",
+                  "--wall-time"
+                ],
+                "title": "Ceilings"
+              },
+              {
+                "options": [
+                  "--level",
+                  "--strict",
+                  "--lenient",
+                  "--digest"
+                ],
+                "title": "Checks"
+              }
+            ],
+            "usage": [
+              "Every option is optional and is echoed with the type the catalog gives it. `--strict` needs `--level`; `--lenient` excludes `--strict`."
+            ]
+          }
+        ],
+        "description": [
+          "This program shows what a program built on maelys-cli does: it greets, lists records and writes a note, and every command answers in text or in JSON.",
+          "A command that changes something shows a *plan* first: what it would do, and nothing done. `--apply` does it."
+        ],
+        "sections": [
+          {
+            "blocks": [
+              {
+                "kind": "definition",
+                "term": "plan",
+                "text": "What a command would change, shown before anything changes."
+              },
+              {
+                "example": "note.write#plan",
+                "kind": "example",
+                "result": "Nothing is written until `--apply` is added."
+              },
+              {
+                "command": "note.write",
+                "kind": "see"
+              }
+            ],
+            "id": "plans",
+            "title": "Plans and applications"
+          },
+          {
+            "blocks": [
+              {
+                "kind": "paragraph",
+                "text": "`--format json` gives one object; `--format jsonl` gives one object per record."
+              },
+              {
+                "example": "list#first-two",
+                "kind": "example",
+                "result": "Two lines, each a record."
+              },
+              {
+                "kind": "see",
+                "section": "plans"
+              }
+            ],
+            "id": "json",
+            "title": "Reading the answers in JSON"
+          }
+        ],
+        "start": [
+          {
+            "example": "greet#first",
+            "result": "The greeting is `Hello, Ada!`.",
+            "text": "Greet someone."
+          },
+          {
+            "example": "note.write#plan",
+            "result": "It says what it would write. No file is created.",
+            "text": "Plan a note."
+          },
+          {
+            "example": "note.write#apply",
+            "result": "The file holds `hello`.",
+            "text": "Write it."
+          }
+        ],
+        "version": 1
+      },
       "x-maelys-summary": "reference CLI built on libmaelys_cli"
     }
   }

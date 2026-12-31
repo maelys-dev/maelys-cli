@@ -1270,7 +1270,7 @@ class Contract(unittest.TestCase):
         described = json.loads(run("describe", "note.write", "--json")[1])["data"]["commands"][0]
         self.assertEqual(described["examples"][1],
                          {"words": ["note", "write", "/tmp/note.txt", "--content", "hello", "--apply"],
-                          "summary": "Write it."})
+                          "summary": "Write it.", "x-maelys-key": "apply"})
         catalog = json.loads(run("describe", "--json")[1])["data"]["commands"]
         self.assertIn("examples", next(item for item in catalog if item["id"] == "greet"))
         self.assertNotIn("examples", next(item for item in catalog if item["id"] == "check"))   # none declared

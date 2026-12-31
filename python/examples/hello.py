@@ -89,6 +89,101 @@ def check(invocation: cli.Invocation):
 
 
 LEVELS = ["low", "high"]
+# The user guide (docs/user-guide.md): how the program is used, said once and rendered by the help, the manual
+# page and the MDX page. It names the examples below by their keys and copies no command line. The declaration is
+# the object describe carries as x-maelys-guide; c/examples/hello/main.c and typescript/examples/hello.mjs declare
+# the same guide, word for word.
+USER_GUIDE = {
+    "description": [
+        "This program shows what a program built on maelys-cli does: it greets, lists records and writes a note, and every command answers in text or in JSON.",
+        "A command that changes something shows a *plan* first: what it would do, and nothing done. `--apply` does it."
+    ],
+    "start": [
+        {
+            "text": "Greet someone.",
+            "example": "greet#first",
+            "result": "The greeting is `Hello, Ada!`."
+        },
+        {
+            "text": "Plan a note.",
+            "example": "note.write#plan",
+            "result": "It says what it would write. No file is created."
+        },
+        {
+            "text": "Write it.",
+            "example": "note.write#apply",
+            "result": "The file holds `hello`."
+        }
+    ],
+    "sections": [
+        {
+            "id": "plans",
+            "title": "Plans and applications",
+            "blocks": [
+                {
+                    "kind": "definition",
+                    "term": "plan",
+                    "text": "What a command would change, shown before anything changes."
+                },
+                {
+                    "kind": "example",
+                    "example": "note.write#plan",
+                    "result": "Nothing is written until `--apply` is added."
+                },
+                {
+                    "kind": "see",
+                    "command": "note.write"
+                }
+            ]
+        },
+        {
+            "id": "json",
+            "title": "Reading the answers in JSON",
+            "blocks": [
+                {
+                    "kind": "paragraph",
+                    "text": "`--format json` gives one object; `--format jsonl` gives one object per record."
+                },
+                {
+                    "kind": "example",
+                    "example": "list#first-two",
+                    "result": "Two lines, each a record."
+                },
+                {
+                    "kind": "see",
+                    "section": "plans"
+                }
+            ]
+        }
+    ],
+    "commands": [
+        {
+            "command": "limits",
+            "usage": [
+                "Every option is optional and is echoed with the type the catalog gives it. `--strict` needs `--level`; `--lenient` excludes `--strict`."
+            ],
+            "groups": [
+                {
+                    "title": "Ceilings",
+                    "options": [
+                        "--memory",
+                        "--wall-time"
+                    ]
+                },
+                {
+                    "title": "Checks",
+                    "options": [
+                        "--level",
+                        "--strict",
+                        "--lenient",
+                        "--digest"
+                    ]
+                }
+            ]
+        }
+    ]
+}
+
 PROGRAM = cli.Program("maelys-hello-py", "Maelys Hello (Python)", VERSION, [
     cli.read("greet", "greet", "Greet someone.", greet,
              operands=[cli.operand("NAME", "Person or system to greet.")],
@@ -96,7 +191,7 @@ PROGRAM = cli.Program("maelys-hello-py", "Maelys Hello (Python)", VERSION, [
                       cli.option("--times", "Repeat the greeting.", cli.argument("N", "unsigned", minimum=1, maximum=10),
                                  default="1"),
                       cli.flag("--trace", "Report the parsed input on stderr; diagnostics.", hidden=True)],
-             examples=[cli.example("greet Ada", "Greet Ada."),
+             examples=[cli.example("greet Ada", "Greet Ada.", key="first"),
                        cli.example("greet Ada --shout --times 2", "Greet her twice, in capitals.")],
              schema={"type": "object", "required": ["greeting", "times", "lines"],
                      "properties": {"greeting": {"type": "string"}, "times": {"type": "integer"},
@@ -119,19 +214,20 @@ PROGRAM = cli.Program("maelys-hello-py", "Maelys Hello (Python)", VERSION, [
                              cli.flag("--replace", "Allow replacing an existing file.")],
                     expect=True,
                     examples=[cli.example("note write /tmp/note.txt --content hello",
-                                          "Plan the note: nothing is written."),
-                              cli.example("note write /tmp/note.txt --content hello --apply", "Write it.")],
+                                          "Plan the note: nothing is written.", key="plan"),
+                              cli.example("note write /tmp/note.txt --content hello --apply", "Write it.",
+                                          key="apply")],
                     schema={"type": "object", "required": ["mode", "path", "bytes", "action", "fingerprint"]}),
     cli.records("list", "list", "List sample records.", listing,
                 options=[cli.option("--limit", "Maximum number of records.", cli.argument("N", "unsigned", minimum=0, maximum=1000),
                                     default="1000")],
                 examples=[cli.example("list --limit 2 --format jsonl",
-                                      "The first two records, one JSON object per line.")],
+                                      "The first two records, one JSON object per line.", key="first-two")],
                 schema={"type": "object", "required": ["count", "records"]}),
     cli.read("check", "check", "Check that every word is lowercase; exit 2 lists the others.", check,
              operands=[cli.operand("WORD", "Words to check.", required=False, variadic=True)],
              schema={"type": "object", "required": ["valid", "violations"]}),
-], guide="reference product of the Python framework")
+], guide="reference product of the Python framework", user_guide=USER_GUIDE)
 
 if __name__ == "__main__":
     sys.exit(PROGRAM.main())
