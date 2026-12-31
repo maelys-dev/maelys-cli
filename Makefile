@@ -7,6 +7,9 @@ PREFIX ?= /usr/local
 DESTDIR ?=
 BUILD ?= build/release
 
+# What the caller adds comes after the include paths of this tree: a copy of
+# the library installed where CPPFLAGS points (-I/opt/homebrew/include, as
+# Homebrew sets it) must not shadow the headers being built and tested.
 CPPFLAGS ?=
 CFLAGS ?= -O2 -g
 CXXFLAGS ?= -O2 -g
@@ -89,7 +92,7 @@ EXTENSION_PC := $(BUILD)/pkgconfig/maelys-cli-extension.pc
 # an object written in the same second as the stamp reads as up to date and
 # is silently kept.
 CFLAGS_STAMP := $(BUILD)/cflags.stamp
-BUILD_COMMAND_LINE := CC=$(CC) CXX=$(CXX) CPPFLAGS=$(CPPFLAGS) $(COMMON_CPPFLAGS) $(MAELYS_JSON_CFLAGS) CFLAGS=$(CFLAGS) $(COMMON_CFLAGS) CXXFLAGS=$(CXXFLAGS) $(COMMON_CXXFLAGS) LDFLAGS=$(LDFLAGS)
+BUILD_COMMAND_LINE := CC=$(CC) CXX=$(CXX) CPPFLAGS=$(COMMON_CPPFLAGS) $(MAELYS_JSON_CFLAGS) $(CPPFLAGS) CFLAGS=$(CFLAGS) $(COMMON_CFLAGS) CXXFLAGS=$(CXXFLAGS) $(COMMON_CXXFLAGS) LDFLAGS=$(LDFLAGS)
 # Neither on `make clean`, nor on a dry run: `make -n` prints what a build
 # would do and must write nothing.
 DRY_RUN := $(findstring n,$(firstword -$(MAKEFLAGS)))
@@ -112,7 +115,7 @@ all: $(LIB) $(EXTENSION_LIB) $(DISPATCHER) $(EXAMPLE) $(PC) $(EXTENSION_PC)
 
 $(BUILD)/%.o: c/%.c $(HEADERS)
 	@mkdir -p $(@D)
-	$(CC) $(CPPFLAGS) $(COMMON_CPPFLAGS) $(CFLAGS) $(COMMON_CFLAGS) -c $< -o $@
+	$(CC) $(COMMON_CPPFLAGS) $(CPPFLAGS) $(CFLAGS) $(COMMON_CFLAGS) -c $< -o $@
 
 $(LIB): $(OBJECTS)
 	@mkdir -p $(@D)
@@ -125,7 +128,7 @@ $(MAELYS_JSON_BUILD)/lib/libmaelys-json.a:
 
 $(BUILD)/src/extension.o: c/src/extension.c $(HEADERS) $(MAELYS_JSON_LIB)
 	@mkdir -p $(@D)
-	$(CC) $(CPPFLAGS) $(COMMON_CPPFLAGS) $(MAELYS_JSON_CFLAGS) $(CFLAGS) $(COMMON_CFLAGS) -c $< -o $@
+	$(CC) $(COMMON_CPPFLAGS) $(MAELYS_JSON_CFLAGS) $(CPPFLAGS) $(CFLAGS) $(COMMON_CFLAGS) -c $< -o $@
 
 $(EXTENSION_LIB): $(EXTENSION_OBJECTS)
 	@mkdir -p $(@D)
@@ -166,11 +169,11 @@ $(BUILD)/generated/hello_schemas.h: $(HELLO_SCHEMAS) $(EMBED)
 
 $(BUILD)/generated/agent_texts.o: $(EMBEDDED)
 	@mkdir -p $(@D)
-	$(CC) $(CPPFLAGS) $(COMMON_CPPFLAGS) $(CFLAGS) $(COMMON_CFLAGS) -c $< -o $@
+	$(CC) $(COMMON_CPPFLAGS) $(CPPFLAGS) $(CFLAGS) $(COMMON_CFLAGS) -c $< -o $@
 
 $(BUILD)/cli/%.o: c/cli/%.c $(HEADERS)
 	@mkdir -p $(@D)
-	$(CC) $(CPPFLAGS) $(COMMON_CPPFLAGS) $(CFLAGS) $(COMMON_CFLAGS) -c $< -o $@
+	$(CC) $(COMMON_CPPFLAGS) $(CPPFLAGS) $(CFLAGS) $(COMMON_CFLAGS) -c $< -o $@
 
 $(DISPATCHER): $(DISPATCHER_OBJECTS) $(EXTENSION_LIB) $(LIB) $(MAELYS_JSON_LIB)
 	@mkdir -p $(@D)
@@ -179,20 +182,20 @@ $(DISPATCHER): $(DISPATCHER_OBJECTS) $(EXTENSION_LIB) $(LIB) $(MAELYS_JSON_LIB)
 # The example is a plain product: core archive only, no maelys-json.
 $(EXAMPLE): c/examples/hello/main.c $(HELLO_GENERATED) $(LIB) $(HEADERS)
 	@mkdir -p $(@D)
-	$(CC) $(CPPFLAGS) $(COMMON_CPPFLAGS) -I$(BUILD)/generated $(CFLAGS) $(COMMON_CFLAGS) \
+	$(CC) $(COMMON_CPPFLAGS) $(CPPFLAGS) -I$(BUILD)/generated $(CFLAGS) $(COMMON_CFLAGS) \
 		$< $(BUILD)/generated/hello_schemas.c $(LIB) $(LDFLAGS) -o $@
 
 # A product declaring every macro of catalog.h, so describe-schema-check can
 # validate what the framework serializes and not only what a product needs.
 $(BUILD)/tests/catalog_surface: c/tests/catalog_surface.c $(LIB) $(HEADERS)
 	@mkdir -p $(@D)
-	$(CC) $(CPPFLAGS) $(COMMON_CPPFLAGS) $(CFLAGS) $(COMMON_CFLAGS) $< $(LIB) $(LDFLAGS) -o $@
+	$(CC) $(COMMON_CPPFLAGS) $(CPPFLAGS) $(CFLAGS) $(COMMON_CFLAGS) $< $(LIB) $(LDFLAGS) -o $@
 
 # A program that declares a default command; python/tests/default_surface.py
 # is its twin, and c/tests/test_cli.sh compares their answers.
 $(BUILD)/tests/default_surface: c/tests/default_surface.c $(LIB) $(HEADERS)
 	@mkdir -p $(@D)
-	$(CC) $(CPPFLAGS) $(COMMON_CPPFLAGS) $(CFLAGS) $(COMMON_CFLAGS) $< $(LIB) $(LDFLAGS) -o $@
+	$(CC) $(COMMON_CPPFLAGS) $(CPPFLAGS) $(CFLAGS) $(COMMON_CFLAGS) $< $(LIB) $(LDFLAGS) -o $@
 
 # Fuzzing, as maelys-release's conventions name it. Each harness of
 # c/tests/fuzz is built twice. With -DMAELYS_CLI_FUZZ_REPLAY it is a plain
@@ -217,11 +220,11 @@ FUZZ_BUILD := build/fuzz
 
 $(BUILD)/fuzz/fuzz_manifest: c/tests/fuzz/fuzz_manifest.c c/tests/fuzz/replay.h $(EXTENSION_LIB) $(LIB) $(MAELYS_JSON_LIB) $(HEADERS)
 	@mkdir -p $(@D)
-	$(CC) $(CPPFLAGS) $(COMMON_CPPFLAGS) $(CFLAGS) $(COMMON_CFLAGS) -DMAELYS_CLI_FUZZ_REPLAY $< $(EXTENSION_LIB) $(LIB) $(MAELYS_JSON_LIBS) $(LDFLAGS) -o $@
+	$(CC) $(COMMON_CPPFLAGS) $(CPPFLAGS) $(CFLAGS) $(COMMON_CFLAGS) -DMAELYS_CLI_FUZZ_REPLAY $< $(EXTENSION_LIB) $(LIB) $(MAELYS_JSON_LIBS) $(LDFLAGS) -o $@
 
 $(BUILD)/fuzz/%: c/tests/fuzz/%.c c/tests/fuzz/replay.h c/tests/catalog_surface.c $(LIB) $(HEADERS)
 	@mkdir -p $(@D)
-	$(CC) $(CPPFLAGS) $(COMMON_CPPFLAGS) $(CFLAGS) $(COMMON_CFLAGS) -DMAELYS_CLI_FUZZ_REPLAY $< $(LIB) $(LDFLAGS) -o $@
+	$(CC) $(COMMON_CPPFLAGS) $(CPPFLAGS) $(CFLAGS) $(COMMON_CFLAGS) -DMAELYS_CLI_FUZZ_REPLAY $< $(LIB) $(LDFLAGS) -o $@
 
 fuzz-smoke: $(FUZZ_REPLAYS)
 	@for name in $(FUZZ_NAMES); do \
@@ -242,7 +245,7 @@ fuzz: $(MAELYS_JSON_LIB)
 			else \
 				echo "fuzz_pattern: RE2 not found by pkg-config (libre2-dev, brew re2); FUZZ_RE2=no runs without it" >&2; exit 1; \
 			fi;; esac; \
-		$(FUZZ_CC) $(CPPFLAGS) $(COMMON_CPPFLAGS) -std=c11 -O1 -g \
+		$(FUZZ_CC) $(COMMON_CPPFLAGS) $(CPPFLAGS) -std=c11 -O1 -g \
 			-fsanitize=fuzzer,address,undefined -fno-sanitize-recover=undefined \
 			c/tests/fuzz/$$name.c $(SOURCES) $$extra -o $(FUZZ_BUILD)/bin/$$name || exit 1; \
 		rm -rf $(FUZZ_BUILD)/corpus/$$name && mkdir -p $(FUZZ_BUILD)/corpus/$$name && \
@@ -253,13 +256,13 @@ fuzz: $(MAELYS_JSON_LIB)
 
 $(BUILD)/tests/test_extension: c/tests/test_extension.c $(EXTENSION_LIB) $(LIB) $(MAELYS_JSON_LIB) $(HEADERS)
 	@mkdir -p $(@D)
-	$(CC) $(CPPFLAGS) $(COMMON_CPPFLAGS) $(CFLAGS) $(COMMON_CFLAGS) $< $(EXTENSION_LIB) $(LIB) $(MAELYS_JSON_LIBS) $(LDFLAGS) -o $@
+	$(CC) $(COMMON_CPPFLAGS) $(CPPFLAGS) $(CFLAGS) $(COMMON_CFLAGS) $< $(EXTENSION_LIB) $(LIB) $(MAELYS_JSON_LIBS) $(LDFLAGS) -o $@
 
 # test_files links its own files.c with the fault hook enabled, so every
 # system-call failure path is exercised; the released archive has no hook.
 $(BUILD)/tests/test_files: c/tests/test_files.c c/src/files.c $(LIB) $(HEADERS)
 	@mkdir -p $(@D)
-	$(CC) $(CPPFLAGS) $(COMMON_CPPFLAGS) -DMAELYS_CLI_FAULT_HOOK=maelys_cli_test_fault \
+	$(CC) $(COMMON_CPPFLAGS) $(CPPFLAGS) -DMAELYS_CLI_FAULT_HOOK=maelys_cli_test_fault \
 		$(CFLAGS) $(COMMON_CFLAGS) c/tests/test_files.c c/src/files.c $(LIB) $(LDFLAGS) -o $@
 
 # test_pattern links its own pattern.c with the allocation hook enabled, as
@@ -267,16 +270,16 @@ $(BUILD)/tests/test_files: c/tests/test_files.c c/src/files.c $(LIB) $(HEADERS)
 # small stack, and one handle searched by eight at once.
 $(BUILD)/tests/test_pattern: c/tests/test_pattern.c c/src/pattern.c $(LIB) $(HEADERS)
 	@mkdir -p $(@D)
-	$(CC) $(CPPFLAGS) $(COMMON_CPPFLAGS) -DMAELYS_CLI_ALLOC_HOOK=maelys_cli_test_alloc \
+	$(CC) $(COMMON_CPPFLAGS) $(CPPFLAGS) -DMAELYS_CLI_ALLOC_HOOK=maelys_cli_test_alloc \
 		$(CFLAGS) $(COMMON_CFLAGS) -pthread c/tests/test_pattern.c c/src/pattern.c $(LIB) $(LDFLAGS) -o $@
 
 $(BUILD)/tests/test_%: c/tests/test_%.c $(LIB) $(HEADERS)
 	@mkdir -p $(@D)
-	$(CC) $(CPPFLAGS) $(COMMON_CPPFLAGS) $(CFLAGS) $(COMMON_CFLAGS) $< $(LIB) $(LDFLAGS) -o $@
+	$(CC) $(COMMON_CPPFLAGS) $(CPPFLAGS) $(CFLAGS) $(COMMON_CFLAGS) $< $(LIB) $(LDFLAGS) -o $@
 
 $(HEADER_CPP): c/tests/header_cpp.cpp $(LIB)
 	@mkdir -p $(@D)
-	$(CXX) $(CPPFLAGS) $(COMMON_CPPFLAGS) $(CXXFLAGS) $(COMMON_CXXFLAGS) $< -c -o $@.o
+	$(CXX) $(COMMON_CPPFLAGS) $(CPPFLAGS) $(CXXFLAGS) $(COMMON_CXXFLAGS) $< -c -o $@.o
 	$(CXX) $@.o $(LIB) $(LDFLAGS) -o $@
 
 $(BUILD)/pkgconfig/%.pc: pkgconfig/%.pc.in VERSION
@@ -424,10 +427,10 @@ tsan-check:
 		$(CC) -fsanitize=thread -xc - -o $(TSAN_BUILD)/probe >/dev/null 2>&1; then \
 		echo "tsan-check: skipped ($(CC) has no ThreadSanitizer)"; exit 0; \
 	fi; \
-	$(CC) $(CPPFLAGS) $(COMMON_CPPFLAGS) -std=c11 -O1 -g -fsanitize=thread \
+	$(CC) $(COMMON_CPPFLAGS) $(CPPFLAGS) -std=c11 -O1 -g -fsanitize=thread \
 		c/tests/test_process.c $(SOURCES) -o $(TSAN_BUILD)/test_process || exit 1; \
 	TSAN_OPTIONS=halt_on_error=1 $(TSAN_BUILD)/test_process || exit 1; \
-	$(CC) $(CPPFLAGS) $(COMMON_CPPFLAGS) -std=c11 -O1 -g -fsanitize=thread -pthread \
+	$(CC) $(COMMON_CPPFLAGS) $(CPPFLAGS) -std=c11 -O1 -g -fsanitize=thread -pthread \
 		c/tests/test_pattern.c $(SOURCES) -o $(TSAN_BUILD)/test_pattern || exit 1; \
 	TSAN_OPTIONS=halt_on_error=1 $(TSAN_BUILD)/test_pattern c/tests/patterns.tsv || exit 1; \
 	echo "tsan-check: ok"
@@ -438,7 +441,7 @@ asan-ubsan:
 analyze: $(HELLO_GENERATED)
 	@for source in $(SOURCES) $(EXTENSION_SOURCES) $(DISPATCHER_SOURCES) c/examples/hello/main.c; do \
 		$(CC) --analyze -Xanalyzer -analyzer-output=text \
-			$(CPPFLAGS) $(COMMON_CPPFLAGS) $(MAELYS_JSON_CFLAGS) -I$(BUILD)/generated -std=c11 $$source || exit 1; \
+			$(COMMON_CPPFLAGS) $(MAELYS_JSON_CFLAGS) $(CPPFLAGS) -I$(BUILD)/generated -std=c11 $$source || exit 1; \
 	done
 
 # Proves that the programs conform to agent-cli/v2 as maelys-dev/agent-cli-spec
