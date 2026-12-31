@@ -4268,7 +4268,11 @@ static void help_shell_words(FILE *stream, const char *words) {
  * first line goes on at `column`, the following ones start after `indent`
  * spaces. With `groups`, a space inside [...] is no place to break, which
  * keeps an option and its value together in a usage. A word longer than a
- * line stands alone on it. Returns the column reached. */
+ * line stands alone on it. HELP_TIE in the text is a space no line breaks
+ * at: a literal of a user guide, which a reader copies, stays whole. No text
+ * of a catalog holds that byte, a control character the validation refuses.
+ * Returns the column reached. */
+#define HELP_TIE '\x1f'
 static size_t help_wrap(FILE *stream, const char *text, size_t column,
                         size_t indent, size_t width, int groups) {
     size_t at = column;
@@ -4292,7 +4296,9 @@ static size_t help_wrap(FILE *stream, const char *text, size_t column,
             (void)fputc(' ', stream);
             ++at;
         }
-        (void)fwrite(cursor, 1u, length, stream);
+        /* A space the caller holds together (HELP_TIE) is written as one. */
+        for (size_t i = 0u; i < length; ++i)
+            (void)fputc(cursor[i] == HELP_TIE ? ' ' : cursor[i], stream);
         at += word;
         first = 0;
         cursor = end;
@@ -4378,10 +4384,12 @@ static void help_styled(FILE *stream, const char *style, const char *text) {
  * each written in its own style and all measured plain. `groups` is for a
  * label that is a usage: one wider than the line is wrapped between its
  * groups, and then shown plain. */
-static void help_entry_parts(FILE *stream, const char *const parts[],
-                             const char *const styles[], size_t count,
-                             const char *text, size_t label_width, size_t width,
-                             int groups) {
+/* `margin` moves the whole entry to the right: an option under the title of
+ * its group stands two columns further than one under OPTIONS. */
+static void help_entry_parts_at(FILE *stream, size_t margin, const char *const parts[],
+                                const char *const styles[], size_t count,
+                                const char *text, size_t label_width, size_t width,
+                                int groups) {
     /* The label whole, whatever its length: a list of choices has no bound
      * a catalog states. Without memory it is written part by part, unwrapped. */
     size_t length = 0u, wide = 0u;
@@ -4398,22 +4406,30 @@ static void help_entry_parts(FILE *stream, const char *const parts[],
         }
         label[used] = '\0';
     }
-    (void)fputs("  ", stream);
-    if (wide <= label_width || 2u + wide <= width || !label) {
+    help_indent(stream, 2u + margin);
+    if (wide <= label_width || 2u + margin + wide <= width || !label) {
         for (size_t i = 0u; i < count; ++i) help_styled(stream, styles[i], parts[i]);
     } else {
-        (void)help_wrap(stream, label, 2u, 8u, width, groups);
+        (void)help_wrap(stream, label, 2u + margin, 8u + margin, width, groups);
     }
     free(label);
     if (wide <= label_width) {
         help_indent(stream, label_width - wide + 2u);
-        (void)help_wrap(stream, text, label_width + 4u, label_width + 4u, width, 0);
+        (void)help_wrap(stream, text, label_width + 4u + margin, label_width + 4u + margin,
+            width, 0);
     } else {
         (void)fputc('\n', stream);
-        help_indent(stream, 6u);
-        (void)help_wrap(stream, text, 6u, 6u, width, 0);
+        help_indent(stream, 6u + margin);
+        (void)help_wrap(stream, text, 6u + margin, 6u + margin, width, 0);
     }
     (void)fputc('\n', stream);
+}
+
+static void help_entry_parts(FILE *stream, const char *const parts[],
+                             const char *const styles[], size_t count,
+                             const char *text, size_t label_width, size_t width,
+                             int groups) {
+    help_entry_parts_at(stream, 0u, parts, styles, count, text, label_width, width, groups);
 }
 
 static void help_entry(FILE *stream, const char *label, const char *style,
@@ -4587,8 +4603,10 @@ static char *option_text(const maelys_cli_option_t *option, const help_style_t *
     return out;
 }
 
-static void options_help(FILE *stream, const maelys_cli_option_t *options,
-                         size_t count, size_t width, const help_style_t *style) {
+/* The column the labels of the shown options share: the widest label that
+ * fits it. */
+static size_t options_column(const maelys_cli_option_t *options, size_t count,
+                             const help_style_t *style) {
     size_t column = 0u;
     char name[160], suffix[64];
     for (size_t i = 0u; i < count; ++i) {
@@ -4601,18 +4619,185 @@ static void options_help(FILE *stream, const maelys_cli_option_t *options,
         free(owned);
         if (wide <= HELP_LABEL_MAXIMUM && wide > column) column = wide;
     }
-    for (size_t i = 0u; i < count; ++i) {
-        if (options[i].hidden) continue;
-        char *owned;
-        const char *value = option_label(&options[i], name, sizeof(name), &owned,
-            suffix, sizeof(suffix), style);
-        char *text = option_text(&options[i], style);
-        const char *parts[] = {name, *value ? " " : "", value, suffix};
-        const char *styles[] = {style->option, "", style->placeholder, ""};
-        help_entry_parts(stream, parts, styles, 4u,
-            text ? text : tr(style, options[i].summary), column, width, 0);
-        free(text);
-        free(owned);
+    return column;
+}
+
+static void option_entry(FILE *stream, const maelys_cli_option_t *option, size_t margin,
+                         size_t column, size_t width, const help_style_t *style) {
+    char name[160], suffix[64];
+    char *owned;
+    const char *value = option_label(option, name, sizeof(name), &owned, suffix,
+        sizeof(suffix), style);
+    char *text = option_text(option, style);
+    const char *parts[] = {name, *value ? " " : "", value, suffix};
+    const char *styles[] = {style->option, "", style->placeholder, ""};
+    help_entry_parts_at(stream, margin, parts, styles, 4u,
+        text ? text : tr(style, option->summary), column, width, 0);
+    free(text);
+    free(owned);
+}
+
+static void options_help(FILE *stream, const maelys_cli_option_t *options,
+                         size_t count, size_t width, const help_style_t *style) {
+    size_t column = options_column(options, count, style);
+    for (size_t i = 0u; i < count; ++i)
+        if (!options[i].hidden) option_entry(stream, &options[i], 0u, column, width, style);
+}
+
+/* What the user guide adds to a command, or NULL. */
+static const maelys_cli_guide_command_t *guide_notes(const maelys_cli_app_t *app,
+                                                     const maelys_cli_command_t *command) {
+    const maelys_cli_guide_t *guide = app->user_guide;
+    for (size_t i = 0u; guide && i < guide->command_count; ++i)
+        if (!strcmp(guide->commands[i].command, command->id)) return &guide->commands[i];
+    return NULL;
+}
+
+static int guide_groups_hold(const maelys_cli_guide_command_t *notes, const char *name) {
+    for (size_t g = 0u; g < notes->group_count; ++g)
+        for (size_t o = 0u; notes->groups[g].options[o]; ++o)
+            if (!strcmp(notes->groups[g].options[o], name)) return 1;
+    return 0;
+}
+
+/* The options of a command by the groups its guide gives them, each under
+ * its title and in the order the group names them, then those in no group,
+ * in the order the command declares them. One column for all, so that a
+ * reader's eye goes down one line. */
+static void options_help_grouped(FILE *stream, const maelys_cli_command_t *command,
+                                 const maelys_cli_guide_command_t *notes, size_t width,
+                                 const help_style_t *style) {
+    size_t column = options_column(command->options, command->option_count, style);
+    for (size_t g = 0u; g < notes->group_count; ++g) {
+        (void)fprintf(stream, "  %s\n", tr(style, notes->groups[g].title));
+        for (size_t o = 0u; notes->groups[g].options[o]; ++o)
+            for (size_t i = 0u; i < command->option_count; ++i)
+                if (!strcmp(command->options[i].name, notes->groups[g].options[o]))
+                    option_entry(stream, &command->options[i], 2u, column, width, style);
+    }
+    int others = 0;
+    for (size_t i = 0u; i < command->option_count; ++i) {
+        const maelys_cli_option_t *option = &command->options[i];
+        if (option->hidden || guide_groups_hold(notes, option->name)) continue;
+        if (!others) (void)fprintf(stream, "  %s\n", tr(style, "Other options"));
+        others = 1;
+        option_entry(stream, option, 2u, column, width, style);
+    }
+}
+
+/* A prose text of the guide as a terminal shows it: in the language of the
+ * rendering, its marks taken away and what a backslash kept left as it is.
+ * A literal is shown as written, a parameter by its name, a term by its
+ * word; the catalog validation has read the marks. The spaces of a literal
+ * are HELP_TIE, which help_wrap writes as spaces without breaking there.
+ * Allocated; NULL without memory. */
+static char *guide_shown(const help_style_t *style, const char *text) {
+    const char *source = tr(style, text);
+    char *out = malloc(strlen(source) + 1u);
+    if (!out) return NULL;
+    size_t used = 0u;
+    for (const char *p = source; *p; ++p) {
+        if (*p == '\\' && p[1]) {
+            out[used++] = *++p;
+            continue;
+        }
+        if (*p == '`' || *p == '<' || *p == '*') {
+            char close = *p == '<' ? '>' : *p;
+            const char *q = p + 1;
+            while (*q && *q != close) q += *q == '\\' && q[1] ? 2 : 1;
+            if (*q) {
+                /* The words of a literal stay on one line: it is copied. */
+                for (const char *c = p + 1; c < q; ++c) {
+                    if (*c == '\\' && c + 1 < q) ++c;
+                    out[used++] = *p == '`' && *c == ' ' ? HELP_TIE : *c;
+                }
+                p = q;
+                continue;
+            }
+        }
+        out[used++] = *p;
+    }
+    out[used] = '\0';
+    return out;
+}
+
+/* A prose text of the guide, wrapped from `column` on. */
+static void guide_wrap(FILE *stream, const help_style_t *style, const char *text,
+                       size_t column, size_t width) {
+    char *shown = guide_shown(style, text);
+    (void)help_wrap(stream, shown ? shown : tr(style, text), column, column, width, 0);
+    free(shown);
+    (void)fputc('\n', stream);
+}
+
+/* The lines of a literal, as written and never wrapped: the path of a file
+ * on a line of its own, its content two columns further. */
+static void guide_literal_lines(FILE *stream, const maelys_cli_guide_literal_t *literal,
+                                size_t indent) {
+    if (literal->role == MAELYS_CLI_GUIDE_ROLE_FILE) {
+        help_indent(stream, indent);
+        (void)fprintf(stream, "%s\n", literal->title);
+        indent += 2u;
+    }
+    for (const char *line = literal->text; *line;) {
+        const char *end = strchr(line, '\n');
+        size_t length = end ? (size_t)(end - line) : strlen(line);
+        if (length) help_indent(stream, indent);
+        (void)fwrite(line, 1u, length, stream);
+        (void)fputc('\n', stream);
+        line = end ? end + 1 : line + length;
+    }
+}
+
+/* The example a guide names, as a line to copy: the program and the words
+ * of the catalog, spelled for a shell, never wrapped. One of a command this
+ * build cannot run is followed by the reason, and so never reads as a line
+ * that works. */
+static void guide_example_line(FILE *stream, const maelys_cli_app_t *app,
+                               const char *reference, size_t indent, size_t column,
+                               size_t width, const help_style_t *style) {
+    const maelys_cli_example_t *example = NULL;
+    const char *wrong = NULL;
+    const maelys_cli_command_t *command = guide_example(app, reference, &example, &wrong);
+    if (!command || !example) return;
+    help_indent(stream, indent);
+    (void)fprintf(stream, "%s%s ", style->example, app->program);
+    help_shell_words(stream, example->words);
+    if (*style->example) (void)fputs("\033[0m", stream);
+    (void)fputc('\n', stream);
+    if (command->unavailable) {
+        char *reason = NULL;
+        reason = trf_alloc(style, "Not available in this build: %s",
+            tr(style, command->unavailable));
+        help_indent(stream, column);
+        (void)help_wrap(stream, reason ? reason : tr(style, command->unavailable), column,
+            column, width, 0);
+        (void)fputc('\n', stream);
+        free(reason);
+    }
+}
+
+/* GETTING STARTED: the steps of the guide, numbered, each with its line to
+ * copy or its literal, then what the reader sees when it worked. */
+static void guide_start_text(FILE *stream, const maelys_cli_app_t *app, size_t width,
+                             const help_style_t *style) {
+    const maelys_cli_guide_t *guide = app->user_guide;
+    help_heading(stream, style, "GETTING STARTED");
+    for (size_t i = 0u; i < guide->start_count; ++i) {
+        const maelys_cli_guide_step_t *step = &guide->start[i];
+        char number[32];
+        int digits = snprintf(number, sizeof(number), "  %zu. ", i + 1u);
+        size_t column = digits > 0 ? (size_t)digits : 5u;
+        (void)fputs(number, stream);
+        guide_wrap(stream, style, step->text, column, width);
+        if (step->example)
+            guide_example_line(stream, app, step->example, column + 2u, column, width, style);
+        else if (step->literal.role != MAELYS_CLI_GUIDE_ROLE_NONE)
+            guide_literal_lines(stream, &step->literal, column + 2u);
+        if (step->result) {
+            help_indent(stream, column);
+            guide_wrap(stream, style, step->result, column, width);
+        }
     }
 }
 
@@ -4671,6 +4856,13 @@ static void command_help_text(
         effect ? " " : "", effect ? effect : "");
     (void)help_wrap(stream, line, 0u, 0u, width, 0);
     (void)fputc('\n', stream);
+    /* What the guide says of how the command is used: what the synopsis
+     * alone does not say, right under what the command is for. */
+    const maelys_cli_guide_command_t *notes = guide_notes(app, command);
+    for (size_t i = 0u; notes && notes->usage && notes->usage[i]; ++i) {
+        (void)fputc('\n', stream);
+        guide_wrap(stream, style, notes->usage[i], 0u, width);
+    }
     if (command->unavailable) {
         help_heading(stream, style, "UNAVAILABLE IN THIS BUILD");
         help_paragraph(stream, tr(style, command->unavailable), width, 0);
@@ -4728,7 +4920,10 @@ static void command_help_text(
         if (!command->options[i].hidden) ++shown;
     if (shown) {
         help_heading(stream, style, "OPTIONS");
-        options_help(stream, command->options, command->option_count, width, style);
+        if (notes && notes->group_count)
+            options_help_grouped(stream, command, notes, width, style);
+        else
+            options_help(stream, command->options, command->option_count, width, style);
     }
     /* A stream owns stdout: its help names the global options it takes and
      * the ones it refuses, the same six maelys_cli_rendering_refused() does,
@@ -4873,6 +5068,15 @@ static void catalog_help_text(FILE *stream, const maelys_cli_app_t *app, size_t 
         (void)snprintf(line + used, sizeof(line) - used, " - %s", tr(style, app->summary));
     (void)help_wrap(stream, line, 0u, 0u, width, 0);
     (void)fputc('\n', stream);
+    /* With a user guide, what the program is for and the shortest way to a
+     * first result come first: the paragraph that stands alone, then the
+     * steps. The sections of the guide are the manual's. */
+    const maelys_cli_guide_t *guide = app->user_guide;
+    if (guide && guide->description && guide->description[0]) {
+        (void)fputc('\n', stream);
+        guide_wrap(stream, style, guide->description[0], 0u, width);
+    }
+    if (guide && guide->start_count) guide_start_text(stream, app, width, style);
     help_heading(stream, style, "USAGE");
     (void)fprintf(stream, "  %s COMMAND [OPERANDS] [options]\n", app->program);
     (void)snprintf(line, sizeof(line), "%s help COMMAND", app->program);

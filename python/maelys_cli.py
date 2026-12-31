@@ -206,6 +206,10 @@ _FRAMEWORK_TRANSLATIONS = {
             "Lancez '%s --help' pour --non-interactive, --color, --progress, --verbose et --lang. Un flux possède stdout : --format, --json, --compact, --pretty, --pager et --field sont refusées.",
         'One of: %s.':
             'Au choix : %s.',
+        'GETTING STARTED':
+            'PREMIERS PAS',
+        'Other options':
+            'Autres options',
         "None is read: every word after '%s' goes to the other program, --help and --format included.":
             "Aucune n'est lue : chaque mot après '%s' part à l'autre programme, --help et --format compris.",
         '%s - commands':
@@ -1967,9 +1971,15 @@ def _help_words(text: str, groups: bool) -> list:
     return words + ([word] if word else [])
 
 
+# A space no line breaks at (C: HELP_TIE): the words of a literal of a user guide stay together, since a
+# reader copies it. No text of a catalog holds it: it is a control character, which the validation refuses.
+_HELP_TIE = "\x1f"
+
+
 def _help_wrap(text: str, column: int, indent: int, width: int, groups: bool = False) -> str:
     """`text` wrapped between words so that no line passes `width`: the first
-    line goes on at `column`, the following ones start after `indent` spaces."""
+    line goes on at `column`, the following ones start after `indent` spaces.
+    `_HELP_TIE` in the text is written as a space without a break there."""
     out, at, first = "", column, True
     for word in _help_words(text, groups):
         wide = display_width(word)
@@ -1979,7 +1989,7 @@ def _help_wrap(text: str, column: int, indent: int, width: int, groups: bool = F
         elif not first:
             out += " "
             at += 1
-        out += word
+        out += word.replace(_HELP_TIE, " ")
         at += wide
         first = False
     return out
@@ -1994,20 +2004,23 @@ def _help_styled(style: str, text: str) -> str:
     return f"{style}{text}\033[0m" if style and text else text
 
 
-def _help_entry_parts(parts: list, text: str, label_width: int, width: int, groups: bool = False) -> str:
+def _help_entry_parts(parts: list, text: str, label_width: int, width: int, groups: bool = False,
+                      margin: int = 0) -> str:
     """One entry of a list (C: help_entry_parts): the label, made of (text, style) parts measured plain,
     then the text beside it when the label fits its column, below it otherwise. A label wider than the
     line is wrapped between its groups, and then shown plain."""
+    # `margin` moves the whole entry to the right (C: help_entry_parts_at): an option under the title of its
+    # group stands two columns further than one under OPTIONS.
     label = "".join(part for part, _ in parts)
     wide = display_width(label)
-    if wide <= label_width or 2 + wide <= width:
-        head = "  " + "".join(_help_styled(style, part) for part, style in parts)
+    if wide <= label_width or 2 + margin + wide <= width:
+        head = " " * (2 + margin) + "".join(_help_styled(style, part) for part, style in parts)
     else:
-        head = "  " + _help_wrap(label, 2, 8, width, groups)
+        head = " " * (2 + margin) + _help_wrap(label, 2 + margin, 8 + margin, width, groups)
     if wide <= label_width:
-        column = label_width + 4
+        column = label_width + 4 + margin
         return head + " " * (label_width - wide + 2) + _help_wrap(text, column, column, width) + "\n"
-    return head + "\n" + " " * 6 + _help_wrap(text, 6, 6, width) + "\n"
+    return head + "\n" + " " * (6 + margin) + _help_wrap(text, 6 + margin, 6 + margin, width) + "\n"
 
 
 def _help_entry(label: str, text: str, label_width: int, width: int, groups: bool = False, style: str = "") -> str:
@@ -3784,14 +3797,116 @@ class Program:
                                else self._trf("Conflicts with %s.", name)) for name in item["conflictsWith"])
         return text
 
-    def _options_help(self, options: list, width: int) -> str:
-        shown = [(self._option_parts(item), self._option_text(item)) for item in options if not item.get("hidden")]
-        labels = [name + (f" {value}" if value else "") + suffix for (name, value, suffix), _ in shown]
-        column = max([display_width(label) for label in labels if display_width(label) <= HELP_LABEL_MAXIMUM] or [0])
+    def _options_column(self, options: list) -> int:
+        """The column the labels of the shown options share: the widest label that fits it (C: options_column)."""
+        labels = [name + (f" {value}" if value else "") + suffix
+                  for name, value, suffix in (self._option_parts(item) for item in options if not item.get("hidden"))]
+        return max([display_width(label) for label in labels if display_width(label) <= HELP_LABEL_MAXIMUM] or [0])
+
+    def _option_entry(self, item: dict, margin: int, column: int, width: int) -> str:
+        name, value, suffix = self._option_parts(item)
         style = self._style
-        return "".join(_help_entry_parts([(name, style["option"]), (" " if value else "", ""),
-                                          (value, style["placeholder"]), (suffix, "")], text, column, width)
-                       for (name, value, suffix), text in shown)
+        return _help_entry_parts([(name, style["option"]), (" " if value else "", ""),
+                                  (value, style["placeholder"]), (suffix, "")], self._option_text(item), column,
+                                 width, margin=margin)
+
+    def _options_help(self, options: list, width: int) -> str:
+        column = self._options_column(options)
+        return "".join(self._option_entry(item, 0, column, width) for item in options if not item.get("hidden"))
+
+    def _guide_notes(self, command: dict) -> Optional[dict]:
+        """What the user guide adds to a command, or None (C: guide_notes)."""
+        return next((notes for notes in (self.user_guide or {}).get("commands", ())
+                     if notes["command"] == command["id"]), None)
+
+    def _options_help_grouped(self, command: dict, groups: list, width: int) -> str:
+        """The options of a command by the groups its guide gives them (C: options_help_grouped): each under
+        its title and in the order the group names them, then those in no group, in the order the command
+        declares them. One column for all."""
+        column = self._options_column(command["options"])
+        by_name = {item["long"]: item for item in command["options"]}
+        text = "".join(f"  {self._tr(group['title'])}\n"
+                       + "".join(self._option_entry(by_name[name], 2, column, width) for name in group["options"])
+                       for group in groups)
+        held = {name for group in groups for name in group["options"]}
+        others = [item for item in command["options"] if not item.get("hidden") and item["long"] not in held]
+        if others:
+            text += f"  {self._tr('Other options')}\n" + "".join(
+                self._option_entry(item, 2, column, width) for item in others)
+        return text
+
+    def _guide_shown(self, text: str) -> str:
+        """A prose text of the guide as a terminal shows it (C: guide_shown): in the language of the
+        rendering, its marks taken away and what a backslash kept left as it is. The spaces of a literal are
+        tied, so that no line breaks inside what a reader copies."""
+        source, out, at = self._tr(text), "", 0
+        while at < len(source):
+            character = source[at]
+            if character == "\\" and at + 1 < len(source):
+                out += source[at + 1]
+                at += 2
+                continue
+            if character in "`<*":
+                close, end = (">" if character == "<" else character), at + 1
+                while end < len(source) and source[end] != close:
+                    end += 2 if source[end] == "\\" and end + 1 < len(source) else 1
+                if end < len(source):
+                    inner, position = "", at + 1
+                    while position < end:
+                        if source[position] == "\\" and position + 1 < end:
+                            position += 1
+                        inner += _HELP_TIE if character == "`" and source[position] == " " else source[position]
+                        position += 1
+                    out += inner
+                    at = end + 1
+                    continue
+            out += character
+            at += 1
+        return out
+
+    def _guide_wrap(self, text: str, column: int, width: int) -> str:
+        return _help_wrap(self._guide_shown(text), column, column, width) + "\n"
+
+    @staticmethod
+    def _guide_literal_lines(literal: dict, indent: int) -> str:
+        """The lines of a literal, as written and never wrapped (C: guide_literal_lines): the path of a file
+        on a line of its own, its content two columns further."""
+        text = ""
+        if literal["role"] == "file":
+            text, indent = " " * indent + literal["title"] + "\n", indent + 2
+        lines = literal["text"].split("\n")
+        return text + "".join((" " * indent + line if line else "") + "\n"
+                              for line in (lines[:-1] if lines[-1] == "" else lines))
+
+    def _guide_example_line(self, reference: str, indent: int, column: int, width: int) -> str:
+        """The example a guide names, as a line to copy (C: guide_example_line): the program and the words of
+        the catalog, spelled for a shell, never wrapped. One of a command this build cannot run is followed
+        by the reason."""
+        identifier, _, key = reference.partition("#")
+        command = next(item for item in self.catalog if item["id"] == identifier)
+        words = next(item["words"] for item in command["examples"] if item.get("key") == key)
+        text = " " * indent + _help_styled(self._style["example"],
+                                           f"{self.program} {' '.join(_shell_word(word) for word in words)}") + "\n"
+        if command["unavailable"] is not None:
+            text += " " * column + _help_wrap(self._trf("Not available in this build: %s", self._tr(command["unavailable"])),
+                                              column, column, width) + "\n"
+        return text
+
+    def _guide_start(self, width: int) -> str:
+        """GETTING STARTED (C: guide_start_text): the steps of the guide, numbered, each with its line to
+        copy or its literal, then what the reader sees when it worked."""
+        text = f"\n{self._tr('GETTING STARTED')}\n"
+        for index, step in enumerate(self.user_guide["start"]):
+            number = f"  {index + 1}. "
+            column = len(number)
+            text += number + self._guide_wrap(step["text"], column, width)
+            if "example" in step:
+                text += self._guide_example_line(step["example"], column + 2, column, width)
+            elif "literal" in step:
+                text += self._guide_literal_lines(step["literal"], column + 2)
+            if "result" in step:
+                text += " " * column + self._guide_wrap(step["result"], column, width)
+        return text
 
     def _effect_sentence(self, command: dict) -> Optional[str]:
         """What a command does that changes what its reader types, in words
@@ -3820,6 +3935,10 @@ class Program:
         text = tr("USAGE") + "\n" + _help_paragraph(f"{self.program} {command['helpUsage']}", width, groups=True)
         effect = self._effect_sentence(command)
         text += "\n" + _help_wrap(tr(command["purpose"]) + (f" {effect}" if effect else ""), 0, 0, width) + "\n"
+        # What the guide says of how the command is used, right under what the command is for.
+        notes = self._guide_notes(command)
+        for paragraph in (notes or {}).get("usage", ()):
+            text += "\n" + self._guide_wrap(paragraph, 0, width)
         if command["unavailable"] is not None:
             text += f"\n{tr('UNAVAILABLE IN THIS BUILD')}\n" + _help_paragraph(tr(command["unavailable"]), width)
         if command["examples"]:
@@ -3851,7 +3970,9 @@ class Program:
                             style=self._style["placeholder"])
                 for item in command["operands"])
         if any(not item.get("hidden") for item in command["options"]):
-            text += f"\n{tr('OPTIONS')}\n" + self._options_help(command["options"], width)
+            text += f"\n{tr('OPTIONS')}\n" + (
+                self._options_help_grouped(command, notes["groups"], width) if notes and notes.get("groups")
+                else self._options_help(command["options"], width))
         # A stream owns stdout: its help names the global options it takes and the six it refuses, as C does.
         # A delegate reads none: every word after its pattern is the other program's, --help included.
         if command["external"]:
@@ -3905,8 +4026,15 @@ class Program:
         built-in commands, the global options, the agent contract. A command
         this build cannot run is named at the end, never mixed with the rest."""
         tr = self._tr
-        text = _help_wrap(f"{self.program} {self.version} - {tr(self.guide_line)}", 0, 0, width) + "\n\n"
-        text += f"{tr('USAGE')}\n  {self.program} COMMAND [OPERANDS] [options]\n"
+        text = _help_wrap(f"{self.program} {self.version} - {tr(self.guide_line)}", 0, 0, width) + "\n"
+        # With a user guide, what the program is for and the shortest way to a first result come first (C:
+        # catalog_help_text): the paragraph that stands alone, then the steps.
+        guide = self.user_guide or {}
+        if guide.get("description"):
+            text += "\n" + self._guide_wrap(guide["description"][0], 0, width)
+        if guide.get("start"):
+            text += self._guide_start(width)
+        text += f"\n{tr('USAGE')}\n  {self.program} COMMAND [OPERANDS] [options]\n"
         column = display_width(f"{self.program} help COMMAND")
         text += _help_entry(f"{self.program} help COMMAND", tr("one command, its options and examples"), column, width)
         text += _help_entry(f"{self.program} help FAMILY", tr("the commands of one family"), column, width)

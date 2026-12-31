@@ -1999,7 +1999,8 @@ def guide_program(user_guide: "dict | None" = None, translations: "dict | None |
                      cli.example("pick zsh --as zsh", "Pick zsh.", key="second"),
                      cli.example("pick bash --text x", "No key.")]),
         cli.read("secret", "secret", "Hidden.", lambda i: ({}, 0), hidden=True),
-        cli.read("later", "later", "Later.", None, unavailable="Not in this build."),
+        cli.read("later", "later", "Later.", None, unavailable="Not in this build.",
+                 examples=[cli.example("later", "Later.", key="soon")]),
     ], translations={"fr": GUIDE_FRENCH} if translations == "french" else translations, user_guide=user_guide)
 
 
@@ -2031,12 +2032,90 @@ class UserGuide(unittest.TestCase):
         # The same document whatever the language asked for.
         self.assertEqual(self.describe(program, "--lang", "fr"), data)
         # No guide: nothing of it in describe.
-        plain = json.dumps(self.describe(guide_program(None, examples=[cli.example("pick bash", "Pick bash.")])))
+        plain = self.describe(guide_program(None, examples=[cli.example("pick bash", "Pick bash.")]))
         self.assertNotIn("x-maelys-guide", plain)
-        self.assertNotIn("x-maelys-key", plain)
+        self.assertEqual(next(command for command in plain["commands"] if command["id"] == "pick")["examples"],
+                         [{"words": ["pick", "bash"], "summary": "Pick bash."}])
         # A member the guide does not declare is not written.
         self.assertEqual(self.describe(guide_program({"description": ["Fine."]}))["x-maelys-guide"],
                          {"version": 1, "description": ["Fine."]})
+
+    def test_help_shows_the_guide(self) -> None:
+        """What the help shows of a guide, in the texts c/tests/test_app.c expects (test_user_guide_help): the
+        paragraph that stands alone and the steps in the help of the program, the usage and the options by
+        group in the help of a command."""
+        program = guide_program({
+                    "description": [
+                                "Escaped: 2 \\* 3 \\< 7, and a \\` too; a term *pick*, a parameter <SHELL>, then `prog pick bash --as zsh`.",
+                                "Second."
+                    ],
+                    "start": [
+                                {
+                                            "text": "Later.",
+                                            "example": "later#soon"
+                                },
+                                {
+                                            "text": "See the output.",
+                                            "literal": {
+                                                        "role": "output",
+                                                        "text": "bash\n\nzsh\n"
+                                            },
+                                            "result": "Two shells."
+                                },
+                                {
+                                            "text": "Declare a shell.",
+                                            "literal": {
+                                                        "role": "file",
+                                                        "title": "~/.config/prog/shells.conf",
+                                                        "language": "ini",
+                                                        "text": "[shell bash]\npath = /bin/bash\n"
+                                            }
+                                },
+                                {
+                                            "text": "Pick it.",
+                                            "example": "pick#first",
+                                            "result": "It prints `bash`."
+                                }
+                    ],
+                    "commands": [
+                                {
+                                            "command": "pick",
+                                            "usage": [
+                                                        "`--as` names the kind.",
+                                                        "A second paragraph."
+                                            ],
+                                            "groups": [
+                                                        {
+                                                                    "title": "Choose",
+                                                                    "options": [
+                                                                                "--text",
+                                                                                "--as"
+                                                                    ]
+                                                        }
+                                            ]
+                                }
+                    ]
+        })
+        # A literal stays on one line, marks are taken away, an escaped character is itself, and an example
+        # of a command this build cannot run is followed by the reason.
+        self.assertIn("\n\nEscaped: 2 * 3 < 7, and a ` too; a term pick, a parameter SHELL, then\nprog pick bash --as zsh.\n\nGETTING STARTED\n  1. Later.\n       prog later\n     Not available in this build: Not in this build.\n  2. See the output.\n       bash\n\n       zsh\n     Two shells.\n  3. Declare a shell.\n       ~/.config/prog/shells.conf\n         [shell bash]\n         path = /bin/bash\n  4. Pick it.\n       prog pick bash\n     It prints bash.\n\nUSAGE\n",
+                      run_in(program, "--help")[1])
+        out = run_in(program, "help", "pick")[1]
+        self.assertIn("\nChoices.\n\n--as names the kind.\n\nA second paragraph.\n\nEXAMPLES\n", out)
+        self.assertIn("\nOPTIONS\n  Choose\n    --text TEXT  Text.\n    --as KIND    Named. One of: bash, zsh.\n  Other options\n    --quiet      Quiet.\n\nGLOBAL OPTIONS\n",
+                      out)
+        # data.text is that text, and the same whatever the format.
+        self.assertEqual(json.loads(run_in(program, "help", "--format", "json")[1])["data"]["text"],
+                         run_in(program, "--help")[1])
+        out = run_in(program, "--help", "--lang", "fr")[1]
+        self.assertIn("\nPREMIERS PAS\n  1. Later.\n", out)
+        self.assertIn("     Indisponible dans cette compilation : Not in this build.\n", out)
+        self.assertIn("\n  Autres options\n    --quiet      Quiet.\n", run_in(program, "help", "pick", "--lang", "fr")[1])
+        # No guide: the help of before.
+        plain = guide_program(None)
+        self.assertNotIn("GETTING STARTED", run_in(plain, "--help")[1])
+        self.assertIn("\nOPTIONS\n  --as KIND    Named. One of: bash, zsh.\n  --text TEXT  Text.\n"
+                      "  --quiet      Quiet.\n", run_in(plain, "help", "pick")[1])
 
     def test_refusals(self) -> None:
         translated = {"description": ["Prog picks a shell. Run `prog pick <SHELL>`."]}

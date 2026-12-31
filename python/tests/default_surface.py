@@ -119,6 +119,16 @@ USER_GUIDE = {
             "text": "Plan a text.",
             "example": "save#plan",
             "result": "Nothing is saved: `--apply` does it."
+        },
+        {
+            "text": "Give a label its color.",
+            "literal": {
+                "role": "file",
+                "title": "~/.config/default-surface/labels.conf",
+                "language": "ini",
+                "text": "[label draft]\ncolor = blue\n"
+            },
+            "result": "`default-surface show notes.txt --label draft` then shows it in blue."
         }
     ],
     "sections": [

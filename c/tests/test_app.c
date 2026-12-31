@@ -2402,6 +2402,9 @@ static const maelys_cli_example_t guide_examples[] = {
     {MAELYS_CLI_EXAMPLE("pick zsh --as zsh", "Pick zsh."), .key = "second"},
     {MAELYS_CLI_EXAMPLE("pick bash --text x", "No key.")},
 };
+static const maelys_cli_example_t guide_later_examples[] = {
+    {MAELYS_CLI_EXAMPLE("later", "Later."), .key = "soon"},
+};
 static const maelys_cli_operand_t guide_operands[] = {
     {MAELYS_CLI_OPERAND_CHOICE("SHELL", "Shell.", shells)},
 };
@@ -2416,7 +2419,8 @@ static const maelys_cli_command_t guide_commands[] = {
      MAELYS_CLI_OPERANDS(guide_operands), MAELYS_CLI_OPTIONS(guide_options),
      MAELYS_CLI_EXAMPLES(guide_examples)},
     {MAELYS_CLI_READ("secret", "secret", "Hidden.", command_nothing), .hidden = 1},
-    {MAELYS_CLI_READ("later", "later", "Later.", NULL), .unavailable = "Not in this build."},
+    {MAELYS_CLI_READ("later", "later", "Later.", NULL), .unavailable = "Not in this build.",
+     MAELYS_CLI_EXAMPLES(guide_later_examples)},
 };
 static const char *const guide_description[] = {
     "Prog picks a shell. Run `prog pick <SHELL>`.", "A *pick* is a choice kept.", NULL};
@@ -2523,6 +2527,91 @@ static int test_user_guide(void) {
         result = RUN_IN(&plain, "describe", "--format", "json", "--compact");
         CHECK(result.code == 0 && !strstr(result.out, "x-maelys-guide") &&
             !strstr(result.out, "x-maelys-key"));
+        release(&result);
+    }
+    return 1;
+}
+
+/* What the help shows of a guide: the paragraph that stands alone and the
+ * steps in the help of the program, the usage and the options by group in
+ * the help of a command. The same texts as python/tests/test_maelys_cli.py
+ * and typescript/tests/guide.test.mjs expect. */
+static int test_user_guide_help(void) {
+    static const char *const description[] = {
+        "Escaped: 2 \\* 3 \\< 7, and a \\` too; a term *pick*, a parameter <SHELL>, then `prog pick bash --as zsh`.",
+        "Second.", NULL};
+    static const maelys_cli_guide_step_t start[] = {
+        {MAELYS_CLI_GUIDE_STEP("Later."), .example = "later#soon"},
+        {MAELYS_CLI_GUIDE_STEP("See the output."),
+         .literal = {MAELYS_CLI_GUIDE_LITERAL_OUTPUT("bash\n\nzsh\n")}, .result = "Two shells."},
+        {MAELYS_CLI_GUIDE_STEP("Declare a shell."),
+         .literal = {MAELYS_CLI_GUIDE_LITERAL_FILE("~/.config/prog/shells.conf", "ini",
+             "[shell bash]\npath = /bin/bash\n")}},
+        {MAELYS_CLI_GUIDE_STEP("Pick it."), .example = "pick#first", .result = "It prints `bash`."},
+    };
+    static const char *const usage[] = {"`--as` names the kind.", "A second paragraph.", NULL};
+    static const char *const names[] = {"text", "as", NULL};
+    static const maelys_cli_guide_group_t groups[] = {{MAELYS_CLI_GUIDE_GROUP("Choose", names)}};
+    static const maelys_cli_guide_command_t notes[] = {
+        {MAELYS_CLI_GUIDE_COMMAND("pick"), .usage = usage, MAELYS_CLI_GUIDE_GROUPS(groups)}};
+    static const maelys_cli_guide_t guide = {
+        .description = description, MAELYS_CLI_GUIDE_START(start), MAELYS_CLI_GUIDE_COMMANDS(notes)};
+    maelys_cli_app_t guided = guide_app;
+    guided.user_guide = &guide;
+    locale_is(NULL, NULL, "C");
+    run_result_t result = RUN_IN(&guided, "--help");
+    /* A literal stays on one line, marks are taken away, an escaped
+     * character is itself, and an example of a command this build cannot
+     * run is followed by the reason. */
+    CHECK(result.code == 0 && strstr(result.out, "\n\n"
+            "Escaped: 2 * 3 < 7, and a ` too; a term pick, a parameter SHELL, then\n"
+            "prog pick bash --as zsh.\n"
+            "\n"
+            "GETTING STARTED\n"
+            "  1. Later.\n"
+            "       prog later\n"
+            "     Not available in this build: Not in this build.\n"
+            "  2. See the output.\n"
+            "       bash\n"
+            "\n"
+            "       zsh\n"
+            "     Two shells.\n"
+            "  3. Declare a shell.\n"
+            "       ~/.config/prog/shells.conf\n"
+            "         [shell bash]\n"
+            "         path = /bin/bash\n"
+            "  4. Pick it.\n"
+            "       prog pick bash\n"
+            "     It prints bash.\n"
+            "\n"
+            "USAGE\n"));
+    release(&result);
+    result = RUN_IN(&guided, "help", "pick");
+    CHECK(result.code == 0 && strstr(result.out, "\nChoices.\n\n--as names the kind.\n\nA second paragraph.\n\nEXAMPLES\n") &&
+        strstr(result.out, "\nOPTIONS\n  Choose\n    --text TEXT  Text.\n    --as KIND    Named. One of: bash, zsh.\n  Other options\n    --quiet      Quiet.\n\nGLOBAL OPTIONS\n"));
+    release(&result);
+    /* data.text is that text, and the same whatever the format. */
+    result = RUN_IN(&guided, "help", "--format", "json", "--compact");
+    CHECK(result.code == 0 && strstr(result.out, "\\nGETTING STARTED\\n  1. Later.\\n       prog later\\n"));
+    release(&result);
+    result = RUN_IN(&guided, "--help", "--lang", "fr");
+    CHECK(result.code == 0 && strstr(result.out, "\nPREMIERS PAS\n  1. Later.\n") &&
+        strstr(result.out, "     Indisponible dans cette compilation : Not in this build.\n"));
+    release(&result);
+    result = RUN_IN(&guided, "help", "pick", "--lang", "fr");
+    CHECK(result.code == 0 && strstr(result.out, "\n  Autres options\n    --quiet      Quiet.\n"));
+    release(&result);
+    /* No guide: the help of before, to the byte. */
+    {
+        maelys_cli_app_t plain = guide_app;
+        plain.user_guide = NULL;
+        result = RUN_IN(&plain, "--help");
+        CHECK(result.code == 0 && !strncmp(result.out, "prog 9.9.9\n\nUSAGE\n", 18u) &&
+            !strstr(result.out, "GETTING STARTED"));
+        release(&result);
+        result = RUN_IN(&plain, "help", "pick");
+        CHECK(result.code == 0 && strstr(result.out, "\nOPTIONS\n  --as KIND    Named. One of: bash, zsh.\n"
+            "  --text TEXT  Text.\n  --quiet      Quiet.\n"));
         release(&result);
     }
     return 1;
@@ -2784,6 +2873,7 @@ int main(void) {
     RUN(test_help_values_and_streams);
     RUN(test_invalid_languages);
     RUN(test_user_guide);
+    RUN(test_user_guide_help);
     RUN(test_invalid_user_guide);
     RUN(test_canonical_language);
     return failures ? 1 : 0;

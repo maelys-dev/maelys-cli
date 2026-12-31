@@ -133,6 +133,10 @@ static const maelys_cli_guide_step_t guide_start[] = {
      .result = "Its label and its level are printed."},
     {MAELYS_CLI_GUIDE_STEP("Plan a text."), .example = "save#plan",
      .result = "Nothing is saved: `--apply` does it."},
+    {MAELYS_CLI_GUIDE_STEP("Give a label its color."),
+     .literal = {MAELYS_CLI_GUIDE_LITERAL_FILE("~/.config/default-surface/labels.conf", "ini",
+         "[label draft]\ncolor = blue\n")},
+     .result = "`default-surface show notes.txt --label draft` then shows it in blue."},
 };
 static const maelys_cli_guide_block_t guide_labels[] = {
     {MAELYS_CLI_GUIDE_DEFINITION("label", "A name for what is shown, written after `--label`.")},

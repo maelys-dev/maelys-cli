@@ -5,10 +5,13 @@ import { completionTemplates } from "./completion-templates.js";
 import { descriptor, type Command, type Option, type Result } from "./catalog.js";
 import { Failure, formatTemplate, parseValue, refusal, stringify, validateValue, type Json, type Schema } from "./values.js";
 import { parse, environmentFormat, leadingGlobals, renderingOptions } from "./parser.js";
-import { checkGuide, guideName, type UserGuide } from "./guide.js";
+import { checkGuide, guideName, type GuideGroup, type UserGuide } from "./guide.js";
 
 // The help is folded as C folds it (c/src/app.c: help_wrap, help_entry_parts, display_width).
 const HELP_WIDTH = 80, HELP_LABEL_MAXIMUM = 28;
+// A space no line breaks at (C: HELP_TIE): the words of a literal of a user guide stay together, since a reader
+// copies it. No text of a catalog holds it: it is a control character, which the validation refuses.
+const HELP_TIE = "\x1f";
 // The built-in commands open the catalog: help, version, describe, completion and __complete.
 const BUILTIN_COUNT = 5;
 // One word of an example as a shell reads it back (C: help_shell_words): a word made of the characters no shell
@@ -44,7 +47,7 @@ const fold = (text: string, column: number, indent: number, width: number, group
     const wide = displayWidth(piece);
     if (index && at + 1 + wide > width && at > indent) { out += "\n" + " ".repeat(indent); at = indent; }
     else if (index) { out += " "; at++; }
-    out += piece; at += wide;
+    out += piece.replaceAll(HELP_TIE, " "); at += wide;
   });
   return out;
 };
@@ -215,7 +218,8 @@ export class Program {
       }
     }
     for (const command of commands) for (const example of command.examples ?? []) {
-      const invocation = this.parse(example.words);
+      this.pendingFamily = undefined;
+      const invocation = parse(this, example.words, true);
       if (invocation.command.id !== command.id) throw new TypeError("Example does not invoke its declared command.");
     }
     // The guide last of all: it names commands, examples and options the catalog must already declare well.
@@ -258,10 +262,13 @@ export class Program {
     const width = HELP_WIDTH, tr = (text: string) => this.tr(text);
     const trf = (template: string, ...values: string[]) => formatTemplate(this.tr(template), values);
     // A list: each label in the column of the widest that fits it, its text beside it, or below a wider one.
-    const entries = (rows: [string, string][], column = Math.max(0, ...rows.map(([label]) => displayWidth(label)).filter(wide => wide <= HELP_LABEL_MAXIMUM)), groups = false): string[] =>
+    // `margin` moves the whole entry to the right: an option under the title of its group stands two columns
+    // further than one under OPTIONS (C: help_entry_parts_at).
+    const columnOf = (labels: string[]) => Math.max(0, ...labels.map(label => displayWidth(label)).filter(wide => wide <= HELP_LABEL_MAXIMUM));
+    const entries = (rows: [string, string][], column = columnOf(rows.map(([label]) => label)), groups = false, margin = 0): string[] =>
       rows.map(([label, text]) => {
-        const wide = displayWidth(label), head = "  " + (wide <= column || 2 + wide <= width ? label : fold(label, 2, 8, width, groups));
-        return wide <= column ? head + " ".repeat(column - wide + 2) + fold(text, column + 4, column + 4, width) : head + "\n" + " ".repeat(6) + fold(text, 6, 6, width);
+        const wide = displayWidth(label), head = " ".repeat(2 + margin) + (wide <= column || 2 + margin + wide <= width ? label : fold(label, 2 + margin, 8 + margin, width, groups));
+        return wide <= column ? head + " ".repeat(column - wide + 2) + fold(text, column + 4 + margin, column + 4 + margin, width) : head + "\n" + " ".repeat(6 + margin) + fold(text, 6 + margin, 6 + margin, width);
       });
     const paragraph = (text: string, groups = false) => "  " + fold(text, 2, groups ? 6 : 2, width, groups);
     const usageOf = (c: Command) => helpSynopsis(c.usage, c.input.options.some(o => !o.required && !o.hidden));
@@ -278,7 +285,41 @@ export class Program {
       ...o.requires.map(name => named("Requires %s.", name)),
       ...o.conflictsWith.map(name => named("Conflicts with %s.", name))].join(" ");
     const options = (list: Option[]) => entries(list.filter(o => !o.hidden).map(o => [label(o), text(o)]));
-    if (target) return this.commandHelp(target, { width, tr, trf, entries, paragraph, usageOf, options });
+    // The options of a command by the groups its guide gives them: each under its title and in the order the group
+    // names them, then those in no group, in the order the command declares them. One column for all.
+    const grouped = (list: Option[], groups: GuideGroup[]): string[] => {
+      const column = columnOf(list.filter(o => !o.hidden).map(label)), held = new Set(groups.flatMap(group => group.options));
+      const rows = (some: Option[]) => entries(some.map(o => [label(o), text(o)]), column, false, 2);
+      const others = list.filter(o => !o.hidden && !held.has(o.long));
+      return [...groups.flatMap(group => ["  " + tr(group.title), ...rows(group.options.map(name => list.find(o => o.long === name)!))]),
+        ...(others.length ? ["  " + tr("Other options"), ...rows(others)] : [])];
+    };
+    // A prose text of the guide as a terminal shows it: in the language of the rendering, its marks taken away
+    // and what a backslash kept left as it is. The spaces of a literal are tied (C: guide_shown).
+    const shown = (prose: string): string => {
+      const source = tr(prose);
+      let out = "";
+      for (let at = 0; at < source.length;) {
+        const character = source[at];
+        if (character === "\\" && at + 1 < source.length) { out += source[at + 1]; at += 2; continue; }
+        if ("`<*".includes(character)) {
+          const close = character === "<" ? ">" : character;
+          let end = at + 1;
+          while (end < source.length && source[end] !== close) end += source[end] === "\\" && end + 1 < source.length ? 2 : 1;
+          if (end < source.length) {
+            for (let position = at + 1; position < end; position++) {
+              if (source[position] === "\\" && position + 1 < end) position++;
+              out += character === "`" && source[position] === " " ? HELP_TIE : source[position];
+            }
+            at = end + 1; continue;
+          }
+        }
+        out += character; at++;
+      }
+      return out;
+    };
+    const guideWrap = (prose: string, column: number) => fold(shown(prose), column, column, width);
+    if (target) return this.commandHelp(target, { width, tr, trf, entries, paragraph, usageOf, options, grouped, guideWrap });
     if (family !== undefined) {
       // The help of a family: each of its commands with its usage, the purpose below.
       return [trf("%s - commands", this.program + " " + family), "", tr("COMMANDS"),
@@ -288,8 +329,34 @@ export class Program {
     // The general help, a screen for a human: what the program is, how a line is written, the product's
     // commands by their pattern and purpose. What every program has is named in a line; a command this build
     // cannot run is named at the end, never mixed with the rest.
-    const out = [fold(this.program + " " + this.version + " - " + tr(this.options.guide ?? this.product), 0, 0, width), "", tr("USAGE"), "  " + this.program + " COMMAND [OPERANDS] [options]",
-      ...entries([[this.program + " help COMMAND", tr("one command, its options and examples")], [this.program + " help FAMILY", tr("the commands of one family")]], displayWidth(this.program + " help COMMAND"))];
+    const out = [fold(this.program + " " + this.version + " - " + tr(this.options.guide ?? this.product), 0, 0, width)];
+    // With a user guide, what the program is for and the shortest way to a first result come first (C:
+    // catalog_help_text): the paragraph that stands alone, then the steps, each with its line to copy or its
+    // literal and what the reader sees when it worked.
+    const guide = this.userGuide;
+    if (guide?.description?.length) out.push("", guideWrap(guide.description[0], 0));
+    if (guide?.start?.length) {
+      out.push("", tr("GETTING STARTED"));
+      guide.start.forEach((step, index) => {
+        const number = "  " + (index + 1) + ". ", column = number.length;
+        out.push(number + guideWrap(step.text, column));
+        if (step.example !== undefined) {
+          const [identifier, key] = step.example.split("#"), command = this.commandById(identifier);
+          out.push(" ".repeat(column + 2) + this.program + " " + command.examples!.find(e => e["x-maelys-key"] === key)!.words.map(shellWord).join(" "));
+          if (!command.available) out.push(" ".repeat(column) + fold(trf("Not available in this build: %s", tr(command.unavailableReason ?? "")), column, column, width));
+        } else if (step.literal) {
+          // The lines of a literal, as written and never wrapped: the path of a file on a line of its own, its
+          // content two columns further.
+          const lines = step.literal.text.split("\n"), indent = column + 2 + (step.literal.role === "file" ? 2 : 0);
+          if (lines.at(-1) === "") lines.pop();
+          if (step.literal.role === "file") out.push(" ".repeat(column + 2) + step.literal.title);
+          out.push(...lines.map(line => line ? " ".repeat(indent) + line : ""));
+        }
+        if (step.result !== undefined) out.push(" ".repeat(column) + guideWrap(step.result, column));
+      });
+    }
+    out.push("", tr("USAGE"), "  " + this.program + " COMMAND [OPERANDS] [options]",
+      ...entries([[this.program + " help COMMAND", tr("one command, its options and examples")], [this.program + " help FAMILY", tr("the commands of one family")]], displayWidth(this.program + " help COMMAND")));
     if (this.defaultCommand !== undefined) {
       const pattern = this.commandById(this.defaultCommand).pattern.join(" ");
       out.push("", paragraph(trf("%s [options] runs '%s', as %s %s [options] does: the options in front are its, unless --help or --version comes first or after global options only.", this.program, pattern, this.program, pattern)));
@@ -318,8 +385,10 @@ export class Program {
   }
   // The help of one command: its usage, what it is for and what it changes, its examples, then its operands
   // and options, and one sentence for the global options (C: command_help_text).
-  private commandHelp(target: Command, kit: { width: number; tr: (text: string) => string; trf: (template: string, ...values: string[]) => string; entries: (rows: [string, string][], column?: number, groups?: boolean) => string[]; paragraph: (text: string, groups?: boolean) => string; usageOf: (c: Command) => string; options: (list: Option[]) => string[] }): string {
-    const { width, tr, trf, entries, paragraph, usageOf, options } = kit;
+  private commandHelp(target: Command, kit: { width: number; tr: (text: string) => string; trf: (template: string, ...values: string[]) => string; entries: (rows: [string, string][], column?: number, groups?: boolean) => string[]; paragraph: (text: string, groups?: boolean) => string; usageOf: (c: Command) => string; options: (list: Option[]) => string[]; grouped: (list: Option[], groups: GuideGroup[]) => string[]; guideWrap: (prose: string, column: number) => string }): string {
+    const { width, tr, trf, entries, paragraph, usageOf, options, grouped, guideWrap } = kit;
+    // What the user guide adds to this command: how it is used, and its options by task.
+    const notes = this.userGuide?.commands?.find(entry => entry.command === target.id);
     // What a command does that changes what its reader types: a transaction plans until --apply, an execute
     // command acts at once, a stream and a delegate own their output. A read says nothing.
     const effect = target.external ? tr("The rest of the line goes to another program, word for word.")
@@ -328,6 +397,7 @@ export class Program {
       : target.effect === "stream" && target.protocol ? trf("Its output is the %s protocol: --format and the other rendering options do not apply.", target.protocol)
       : target.effect === "stream" ? tr("Its output is its own: --format and the other rendering options do not apply.") : undefined;
     const out = [tr("USAGE"), paragraph(this.program + " " + usageOf(target), true), "", fold(tr(target.purpose) + (effect ? " " + effect : ""), 0, 0, width)];
+    for (const prose of notes?.usage ?? []) out.push("", guideWrap(prose, 0));
     if (!target.available) out.push("", tr("UNAVAILABLE IN THIS BUILD"), paragraph(tr(target.unavailableReason ?? "")));
     // A line to copy stays one line whatever the width, spelled for a shell; the sentence below it folds.
     if (target.examples?.length) out.push("", tr("EXAMPLES"), ...target.examples.flatMap(e => ["  " + this.program + " " + e.words.map(shellWord).join(" "), " ".repeat(6) + fold(tr(e.summary), 6, 6, width)]));
@@ -336,7 +406,7 @@ export class Program {
       "  " + this.program + " [options] [-- OPERANDS]", "  " + this.program + " " + target.pattern.join(" ") + " [options] [-- OPERANDS]");
     if (target.input.operands.length) out.push("", tr("OPERANDS"), ...entries(target.input.operands.map(o => [o.name,
       tr(o.summary) + (o.type === "choice" && o.choices?.length ? " " + trf("One of: %s.", o.choices.join(", ")) : "") + (o.required ? "" : " " + tr("Optional."))])));
-    if (target.input.options.some(o => !o.hidden)) out.push("", tr("OPTIONS"), ...options(target.input.options));
+    if (target.input.options.some(o => !o.hidden)) out.push("", tr("OPTIONS"), ...(notes?.groups?.length ? grouped(target.input.options, notes.groups) : options(target.input.options)));
     // A stream owns stdout: its help names the global options it takes and the six it refuses. A delegate
     // reads none: every word after its pattern is the other program's, --help included.
     out.push("", tr("GLOBAL OPTIONS"), paragraph(target.external
