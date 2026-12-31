@@ -500,13 +500,14 @@ Three forms, all generated from the catalog:
   (`--format`, `--json`, `--compact`, `--pretty`, `--pager`, `--field`),
   the same six the parser refuses on it. A delegate reads none, since every
   word after its pattern goes to the other program, `--help` included: its
-  help says so instead. The Node runtime lists the global options under
-  OPTIONS instead, leaves those six out for a stream, and lists none for a
-  delegate, with the same sentence. It folds as C does, at 80 columns
-  whatever the window, since its help is one text, the one `data.text`
-  carries: a text beside its label, or below a label wider than 28 columns,
-  and a line to copy whole. A list of choices is written whole, in a label
-  as in a sentence, whatever its length.
+  help says so instead. A list of choices is written whole, in a label
+  as in a sentence, whatever its length. The three runtimes write the same
+  help from the same declaration, section for section and line for line:
+  `make typescript-parity-check` compares the text of `help` between C,
+  Python and Node, in English and in French. The Node runtime folds at 80
+  columns whatever the window, since its help is one text, the one
+  `data.text` carries; C and Python fold what a terminal shows at its
+  width, between 60 and 100 columns.
 - `PROGRAM help FAMILY`, or `PROGRAM FAMILY --help`, gives a family: the
   commands under an identifier (`note` holds `note.write`), which is the
   namespace `describe --summary --prefix` selects, each with its usage and

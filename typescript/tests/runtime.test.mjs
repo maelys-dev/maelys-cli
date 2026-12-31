@@ -172,7 +172,7 @@ test('global options before --help and --version, and the command read from the 
   for (const args of [['--v'], ['--non-interactive', '--v'], ['--lang', 'fr', '--']]) assert.ok(words(args).includes('--version'), args.join(' '));
   assert.ok(!words(['--lang', '--v']).includes('--version'));
 });
-test('help names the choices of an operand, and leaves out of a stream the options it refuses', () => {
+test('help says of values, of streams and of delegates what C and Python say', () => {
   const moduleUrl = new URL('../dist/index.js', import.meta.url).href;
   const refused = [['--format', 'json'], ['--json'], ['--compact'], ['--pretty'], ['--pager', 'never'], ['--field', 'x']];
   const run = (words, lang = 'C') => {
@@ -209,7 +209,9 @@ test('help names the choices of an operand, and leaves out of a stream the optio
   assert(!result.stdout.includes('--NOTE'));
   assert.match(result.stdout, /\n  --bare bash\|zsh +Bare\.\n/);
   assert.match(result.stdout, /\n  --text TEXT +Text\.\n/);
-  assert.match(result.stdout, /\n  --progress auto\|always\|never  Show/);
+  // The global options are one sentence that sends to the help of the program, as in C.
+  assert(result.stdout.includes("\nGLOBAL OPTIONS\n  Run 'prog --help' for --format, --json, --compact, --non-interactive, --color\n  and the others.\n"), result.stdout);
+  assert.match(run(['--help']).stdout, /\n  --progress auto\|always\|never  Show/);
   assert.equal(run(['pick', 'bash', '--as', 'zsh', '--must', 'x']).status, 0);
   assert.equal(run(['pick', 'bash', '--as', 'fish', '--must', 'x']).status, 1);
   const french = run(['help', 'pick'], 'fr_FR.UTF-8').stdout;
@@ -218,19 +220,18 @@ test('help names the choices of an operand, and leaves out of a stream the optio
   assert.match(french, /\n  NOTE +Note\. Facultatif\.\n/);
   assert.match(french, /\n  --solo +Solo\. Incompatible avec NOTE\.\n/);
   assert(french.replace(/\s+/g, ' ').includes('Both. Exige --solo. Exige --text. Incompatible avec --as.'));
-  // A delegate reads no global option: its help lists none and says where every word goes.
+  // A delegate reads no global option: its help says where every word goes.
   result = run(['help', 'hand']);
   assert.equal(result.status, 0, result.stderr);
   assert(result.stdout.includes("\nGLOBAL OPTIONS\n  None is read: every word after 'prog hand' goes to the other program, --help\n  and --format included.\n"), result.stdout);
   for (const name of ['--format', '--json', '--color', '--lang', '--verbose'])
     assert(!result.stdout.includes('\n  ' + name), name);
   assert(run(['help', 'hand'], 'fr_FR.UTF-8').stdout.includes("Aucune n'est lue"));
-  // The help of a stream keeps the global options it takes and drops the six the parser refuses on it.
+  // The help of a stream names the global options it takes and the six the parser refuses on it.
   result = run(['help', 'pipe']);
   assert.equal(result.status, 0, result.stderr);
-  for (const name of ['--non-interactive', '--color', '--progress', '--verbose', '--lang', '--help'])
-    assert(result.stdout.includes('\n  ' + name), name);
-  for (const [name] of refused) assert(!result.stdout.includes(name), name);
+  assert(result.stdout.includes("\nGLOBAL OPTIONS\n  Run 'prog --help' for --non-interactive, --color, --progress, --verbose and\n  --lang. A stream owns stdout: --format, --json, --compact, --pretty, --pager\n  and --field are refused.\n"), result.stdout);
+  assert(result.stdout.includes('Pipe. Its output is its own: --format and the other rendering options do not\napply.\n'), result.stdout);
   for (const words of refused) {
     const line = run(['pipe', ...words]);
     assert.equal(line.status, 1, words.join(' '));
@@ -238,9 +239,8 @@ test('help names the choices of an operand, and leaves out of a stream the optio
     assert(line.stderr.includes("'pipe' is a stream command and does not support CLI output rendering."), line.stderr);
     assert(line.stderr.includes('Remove rendering flags; stdout is reserved for the declared protocol stream.'), line.stderr);
   }
-  // Any other command lists them all.
-  const plain = run(['help', 'plain']).stdout;
-  for (const [name] of refused) assert(plain.includes('\n  ' + name), name);
+  // Any other command is sent to --format and the others.
+  assert(run(['help', 'plain']).stdout.includes("Run 'prog --help' for --format, --json, --compact, --non-interactive, --color"));
   // Completion offers a stream the global options it takes, and none of the six it refuses.
   const offered = (...words) => run(['__complete', '--', ...words]).stdout.split('\n').filter(Boolean);
   assert.deepEqual(offered('pipe', '--'), ['--non-interactive', '--color', '--progress', '--verbose', '--lang', '--help']);
@@ -277,11 +277,11 @@ test('help folds at 80 columns, a text beside its label or below a long one', ()
   // The purpose folds at the margin; a text folds under its own first word, beside the label.
   assert(text.includes('\nA sentence long enough to pass the eighty columns of a line once it is put\nbeside a label, and then some more words.\n'), text);
   assert.match(text, /\n  TARGET  A sentence long enough [^\n]*\n {10}[a-z]/);
-  assert.match(text, /\n  --short {23}A sentence long enough [^\n]*\n {32}[a-z]/);
+  assert.match(text, /\n  --short {5}A sentence long enough [^\n]*\n {14}[a-z]/);
   // A label wider than the column stands alone, its text below, indented by six.
   assert(text.includes('\n  --a-name-far-too-long-for-the-column VALUE-OF-IT\n      A sentence long enough'), text);
   // The line to copy is whole, its sentence folded under it.
-  assert(text.includes('\n  prog wide target --short --name one --a-name-far-too-long-for-the-column a-value-that-makes-the-line-long\n    A sentence long enough'), text);
+  assert(text.includes('\n  prog wide target --short --name one --a-name-far-too-long-for-the-column a-value-that-makes-the-line-long\n      A sentence long enough'), text);
   // The same text in data.text, whatever the format: it does not depend on a window.
   assert.equal(JSON.parse(run(['help', 'wide', '--format', 'json']).stdout).data.text, text);
 });
