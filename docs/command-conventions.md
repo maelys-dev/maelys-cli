@@ -678,7 +678,11 @@ translation of its failures with tests that bring each one about under
 The same form carries the user guide of the program, when it declares one,
 as the extension member `x-maelys-guide`: how the program is used, for the
 people who use it, declared once (`.user_guide`, `user_guide=`,
-`userGuide`) for the help, the manual page and the MDX page to render.
+`userGuide`) for the help, the manual page and the MDX page to render. The
+help of the program then opens on the first paragraph of the guide and on
+GETTING STARTED, its steps numbered, before USAGE; the help of a command
+adds what the guide says of its usage under its purpose, and orders its
+options under the titles the guide gives their groups.
 `docs/user-guide.md` gives its form, the marks its prose may carry and what
 the catalog validation refuses. An example a guide names carries its key
 as `x-maelys-key`, wherever the example is written.

@@ -29,7 +29,9 @@ function arityIssue(definitions: Command["input"]["operands"], given: number): [
   const absent = definitions.slice(given).find(o => o.required);
   return given < definitions.filter(o => o.required).length && absent ? ["MISSING_OPERAND", absent.name] : ["EXTRA_OPERAND", "operands"];
 }
-export function parse(program: Program, argv: string[]): Invocation {
+// `declared` reads a line of the catalog itself, an example: whether this build can run its command is not what
+// makes it an invocation the command accepts, so it is not refused for that (C: validate_examples).
+export function parse(program: Program, argv: string[], declared = false): Invocation {
   let words: string[] = [], raw: [string, string | null | symbol][] = [], tail: string[] = [];
   const dash = Symbol(), bare = Symbol();
   const fallback = program.defaultCommand ? program.commandById(program.defaultCommand) : undefined;
@@ -164,7 +166,7 @@ export function parse(program: Program, argv: string[]): Invocation {
       return parseValue(spec, value, spec.name, usage);
     });
   }
-  if (!command.available) throw new Failure(command.unavailableCode ?? "UNSUPPORTED", "Command '" + command.id + "' is not available in this build: " + command.unavailableReason, "Use another build of the product, or another command.");
+  if (!command.available && !declared) throw new Failure(command.unavailableCode ?? "UNSUPPORTED", "Command '" + command.id + "' is not available in this build: " + command.unavailableReason, "Use another build of the product, or another command.");
   if (command.outputMode === "protocol-stream" && rendering.length) throw refusal("VALIDATION_FAILED", "'" + command.id + "' is a stream command and does not support CLI output rendering.", "Remove rendering flags; stdout is reserved for the declared protocol stream.", "RENDERING", rendering[0]);
   if (invocation.format === "jsonl" && invocation.field === undefined && command.outputMode !== "json-records") throw refusal("VALIDATION_FAILED", "--format jsonl is accepted only by json-records commands, not '" + command.id + "'; add --field to render one member in jsonl.", "Use --format json.", "RENDERING", "--format");
   if (invocation.field !== undefined && invocation.format === "json" && formatRequested) throw refusal("VALIDATION_FAILED", "--field conflicts with --format json: a filtered envelope would not validate against the command's outputSchema.", "Use --format text or --format jsonl with --field.", "RENDERING", "--field");

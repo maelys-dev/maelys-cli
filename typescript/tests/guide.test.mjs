@@ -40,7 +40,7 @@ const program = (userGuide, translations = { fr: FRENCH }, examples = KEYED()) =
       cli.flag('--quiet', 'Quiet.'), cli.flag('--trace', 'Trace.', { hidden: true })],
     examples }),
   cli.read('secret', 'secret', 'Hidden.', () => ({ data: {} }), { hidden: true }),
-  cli.read('later', 'later', 'Later.', () => ({ data: {} }), { unavailable: 'Not in this build.' }),
+  cli.read('later', 'later', 'Later.', () => ({ data: {} }), { unavailable: 'Not in this build.', examples: [cli.example('later', 'Later.', 'soon')] }),
 ], { ...(translations ? { translations } : {}), ...(userGuide !== undefined ? { userGuide } : {}) });
 const describe = async (target, ...words) => {
   let out = '';
@@ -66,10 +66,92 @@ test('describe carries the guide, and the key of an example with its example', a
   // The same document whatever the language asked for.
   assert.deepEqual(await describe(target, '--lang', 'fr'), data);
   // No guide: nothing of it in describe.
-  const plain = JSON.stringify(await describe(program(undefined, { fr: FRENCH }, [cli.example('pick bash', 'Pick bash.')])));
-  assert(!plain.includes('x-maelys-guide') && !plain.includes('x-maelys-key'));
+  const plain = await describe(program(undefined, { fr: FRENCH }, [cli.example('pick bash', 'Pick bash.')]));
+  assert(!('x-maelys-guide' in plain));
+  assert.deepEqual(plain.commands.find(command => command.id === 'pick').examples, [{ words: ['pick', 'bash'], summary: 'Pick bash.' }]);
   // A member the guide does not declare is not written.
   assert.deepEqual((await describe(program({ description: ['Fine.'] })))['x-maelys-guide'], { version: 1, description: ['Fine.'] });
+});
+
+test('the help shows the guide, in the texts C and Python expect', async () => {
+  // The paragraph that stands alone and the steps in the help of the program, the usage and the options by
+  // group in the help of a command (c/tests/test_app.c: test_user_guide_help).
+  const target = program({
+    "description": [
+      "Escaped: 2 \\* 3 \\< 7, and a \\` too; a term *pick*, a parameter <SHELL>, then `prog pick bash --as zsh`.",
+      "Second."
+    ],
+    "start": [
+      {
+        "text": "Later.",
+        "example": "later#soon"
+      },
+      {
+        "text": "See the output.",
+        "literal": {
+          "role": "output",
+          "text": "bash\n\nzsh\n"
+        },
+        "result": "Two shells."
+      },
+      {
+        "text": "Declare a shell.",
+        "literal": {
+          "role": "file",
+          "title": "~/.config/prog/shells.conf",
+          "language": "ini",
+          "text": "[shell bash]\npath = /bin/bash\n"
+        }
+      },
+      {
+        "text": "Pick it.",
+        "example": "pick#first",
+        "result": "It prints `bash`."
+      }
+    ],
+    "commands": [
+      {
+        "command": "pick",
+        "usage": [
+          "`--as` names the kind.",
+          "A second paragraph."
+        ],
+        "groups": [
+          {
+            "title": "Choose",
+            "options": [
+              "--text",
+              "--as"
+            ]
+          }
+        ]
+      }
+    ]
+  });
+  const show = async (subject, ...words) => {
+    let out = '';
+    const write = process.stdout.write.bind(process.stdout), saved = { ...process.env };
+    process.stdout.write = chunk => { out += chunk; return true; };
+    for (const name of ['MAELYS_CLI_FORMAT', 'MAELYS_CLI_LANG', 'LC_ALL', 'LC_MESSAGES', 'LANG']) delete process.env[name];
+    try { assert.equal(await subject.main(words), 0); } finally { process.stdout.write = write; Object.assign(process.env, saved); }
+    return out;
+  };
+  // A literal stays on one line, marks are taken away, an escaped character is itself, and an example of a
+  // command this build cannot run is followed by the reason.
+  const general = await show(target, '--help');
+  assert(general.includes("\n\nEscaped: 2 * 3 < 7, and a ` too; a term pick, a parameter SHELL, then\nprog pick bash --as zsh.\n\nGETTING STARTED\n  1. Later.\n       prog later\n     Not available in this build: Not in this build.\n  2. See the output.\n       bash\n\n       zsh\n     Two shells.\n  3. Declare a shell.\n       ~/.config/prog/shells.conf\n         [shell bash]\n         path = /bin/bash\n  4. Pick it.\n       prog pick bash\n     It prints bash.\n\nUSAGE\n"), general);
+  const command = await show(target, 'help', 'pick');
+  assert(command.includes("\nChoices.\n\n--as names the kind.\n\nA second paragraph.\n\nEXAMPLES\n"), command);
+  assert(command.includes("\nOPTIONS\n  Choose\n    --text TEXT  Text.\n    --as KIND    Named. One of: bash, zsh.\n  Other options\n    --quiet      Quiet.\n\nGLOBAL OPTIONS\n"), command);
+  // data.text is that text, and the same whatever the format.
+  assert.equal(JSON.parse(await show(target, 'help', '--format', 'json')).data.text, general);
+  const french = await show(target, '--help', '--lang', 'fr');
+  assert(french.includes('\nPREMIERS PAS\n  1. Later.\n') && french.includes('     Indisponible dans cette compilation : Not in this build.\n'), french);
+  assert((await show(target, 'help', 'pick', '--lang', 'fr')).includes('\n  Autres options\n    --quiet      Quiet.\n'));
+  // No guide: the help of before.
+  const plain = program(undefined);
+  assert(!(await show(plain, '--help')).includes('GETTING STARTED'));
+  assert((await show(plain, 'help', 'pick')).includes('\nOPTIONS\n  --as KIND    Named. One of: bash, zsh.\n  --text TEXT  Text.\n  --quiet      Quiet.\n'));
 });
 
 test('a guide that breaks a rule is refused when the program is built, in the words of C', () => {

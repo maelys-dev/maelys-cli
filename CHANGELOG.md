@@ -16,8 +16,20 @@
   carries the guide as the extension member `x-maelys-guide`, with
   `version: 1`, and the key of an example as `x-maelys-key`; no standard
   member moves, and a program that declares no guide writes what it wrote.
-  **The help, the manual page and the MDX page do not render the guide
-  yet.**
+- The help shows the user guide, with the same text in the three runtimes.
+  `PROGRAM --help` opens on the first paragraph of its description and on
+  GETTING STARTED: the steps numbered, each with its line to copy or its
+  literal and what the reader sees when it worked, before USAGE and the
+  help of before. `PROGRAM help COMMAND_ID` adds what the guide says of the
+  usage of the command under its purpose, and orders its options under the
+  titles of their groups, those in no group under `Other options`. The
+  marks of the prose are taken away, the words of a literal stay on one
+  line, and an example of a command this build cannot run is followed by
+  the reason. A program without a guide shows the help it showed. The
+  manual page and the MDX page do not render the guide yet. Two texts join
+  the French table.
+- The Node runtime accepts the example of a command this build cannot run,
+  as C and Python do: it refused the catalog when the program was built.
 - Python and Node programs may declare the text that closes the general
   help, as C programs do with `.agent_guidance`: `agent_guidance=` of
   `Program` in Python, `agentGuidance` of the program options in Node. Each

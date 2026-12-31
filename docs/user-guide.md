@@ -1,10 +1,11 @@
 # The user guide of a program
 
-Status: **version 1, declared and carried; not rendered yet.** The three
-runtimes accept the declaration below, refuse a guide that breaks a rule
-and write it in `describe`. The help, the manual page and the MDX page do
-not read it yet: "Where each part is shown" says what they will write, and
-the decisions still open are listed at the end.
+Status: **version 1, declared, carried and rendered by the help.** The
+three runtimes accept the declaration below, refuse a guide that breaks a
+rule, write it in `describe` and show it in the help of the program and of
+a command, with the same text. The manual page and the MDX page do not read
+it yet: "Where each part is shown" says what they will write, and the
+decisions still open are listed at the end.
 
 ## Purpose
 
@@ -214,7 +215,9 @@ them, so that nothing existing changes.
   a `%` in it is read as a conversion, so a lone `%` there is refused.
 
 The terminal shows no mark and adds no decoration it cannot remove:
-`data.text` of `help --format json` is the same text without color.
+`data.text` of `help --format json` is the same text without color. The
+words of a literal stay on one line, since a reader copies it: a line
+breaks before it or after it, never inside.
 
 ## Transport
 
@@ -341,9 +344,12 @@ as long as the application does, like `commands`.
 
 With a guide, after the first line: the first paragraph of `description`,
 then `GETTING STARTED` with the steps numbered, each with its line to copy
-and its result. Then the help of today, unchanged and in its order: USAGE,
-the paragraph of the default command, COMMANDS, GLOBAL OPTIONS, AGENTS.
-The sections of the guide are not in the help: they are the manual's.
+or its literal, and its result. The path of a file stands on a line of its
+own, its content two columns further; an example of a command this build
+cannot run is followed by the reason. Then the help of before, unchanged
+and in its order: USAGE, the paragraph of the default command, COMMANDS,
+GLOBAL OPTIONS, AGENTS. The sections of the guide are not in the help: they
+are the manual's.
 
 Expected for `maelys-hello --help`, at 80 columns (the first 20 lines; what
 follows is the help of today):
@@ -374,9 +380,11 @@ USAGE
 ### `PROGRAM COMMAND --help` and `PROGRAM help COMMAND_ID`
 
 The synopsis and the sentence of the effect stay first. `usage` follows the
-purpose. EXAMPLES shows every example of the command, as today. Under
-OPTIONS the groups come in their order, each under its title, then the
-options in no group.
+purpose, a paragraph each. EXAMPLES shows every example of the command, as
+before. Under OPTIONS the groups come in their order, each under its title
+with its options in the order the group names them, then the options in no
+group under `Other options`, in the order the command declares them. One
+column serves them all.
 
 Expected for `maelys-hello limits --help`:
 
@@ -533,9 +541,9 @@ of them.
 
 ## Open decisions
 
-1. **The help of a program with a guide.** Whether GETTING STARTED goes
+1. **The help of a program with a guide.** GETTING STARTED is written
    before USAGE, as above, which moves the list of commands down the
-   screen.
+   screen. It is implemented so and can be moved after COMMANDS.
 2. **Proof of the MDX.** Compiling the page needs an MDX compiler, which
    the repository does not have: a pinned development dependency of the
    Node package, or that proof made where the site is built.
