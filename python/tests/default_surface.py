@@ -55,6 +55,10 @@ def watch(invocation: cli.Invocation) -> int:
 
 
 # French for part of the catalog, the table of c/tests/default_surface.c: the texts left out stay in English.
+# The text for agents, as c/tests/default_surface.c declares it: a heading, an indented paragraph longer
+# than a line and a blank line.
+AGENT_GUIDANCE = ("FILES\n  default-surface reads no file of its own: what it shows is the file its line names, and nothing is kept between two runs.\n\nA label that starts with '!' is reserved.")
+
 FRENCH = {
     'a program whose lines may name no command':
         'un programme dont les lignes peuvent ne nommer aucune commande',
@@ -92,6 +96,8 @@ FRENCH = {
         "Montrer un fichier sous une étiquette.",
     "Plan the text: nothing is saved.":
         "Planifier le texte : rien n'est enregistré.",
+    AGENT_GUIDANCE:
+        "FICHIERS\n  default-surface ne lit aucun fichier qui lui soit propre : il montre le fichier que sa ligne nomme, et rien n'est gardé d'une exécution à l'autre.\n\nUne étiquette qui commence par '!' est réservée.",
 }
 
 NAMED = os.environ.get("DEFAULT_SURFACE_DEFAULT") or "show"
@@ -223,7 +229,7 @@ PROGRAM = cli.Program("default-surface", "Default surface", "1.0.0", [
     cli.stream("watch", "watch", "Watch the entries on stdout.", watch),
 ], guide="a program whose lines may name no command", default_command=None if NAMED == "none" else NAMED,
     help_palette={"heading": "1;34", "command": "36", "option": "33", "placeholder": "4", "example": "32"},
-    translations={"fr": FRENCH}, user_guide=USER_GUIDE)
+    translations={"fr": FRENCH}, user_guide=USER_GUIDE, agent_guidance=AGENT_GUIDANCE)
 
 if __name__ == "__main__":
     sys.exit(PROGRAM.main(sys.argv[1:]))

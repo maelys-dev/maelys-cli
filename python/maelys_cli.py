@@ -3174,7 +3174,7 @@ class Program:
                  text: Optional[dict] = None, framework: str = FRAMEWORK, static_completion: bool = True,
                  default_command: Optional[str] = None, help_palette: Optional[dict] = None,
                  translations: Optional[dict] = None, canonical_language: Optional[str] = None,
-                 user_guide: Optional[dict] = None) -> None:
+                 user_guide: Optional[dict] = None, agent_guidance: str = "") -> None:
         self.program = program
         self.product = product
         self.version = version
@@ -3184,6 +3184,14 @@ class Program:
         # carry that machine's catalog under the same version.
         self.static_completion = static_completion
         self.guide_line = guide or product
+        # Text appended to the general help, for agents and for what a product adds to that screen (C:
+        # maelys_cli_app_t.agent_guidance). Each of its lines is a paragraph: help wraps it to its width at
+        # that line's own indentation, so a paragraph is written on one line, however long; a blank line
+        # stays a blank line. The manual page writes it under NOTES, from x-maelys-guidance.
+        if not isinstance(agent_guidance, str) or (agent_guidance and not _translation_text_is_safe(
+                agent_guidance.replace("\n\n", "\n \n"))):
+            raise ValueError("Catalog agent guidance is lines of text, without a control character.")
+        self.agent_guidance = agent_guidance
         self.text = dict(text or {})
         # The built-ins are declared word for word as c/src/app.c declares them -- purposes, operands,
         # options and schemas -- so that describe says the same of them in C and in Python.
@@ -3937,6 +3945,16 @@ class Program:
         text += f"\n{tr('AGENTS')}\n" + _help_paragraph(self._trf(
             "Run '%s describe --summary --format json' first, and build every line from its input, never from "
             "this text.", self.program), width)
+        # The product's own sections close the screen (C: catalog_help_text): each line a paragraph wrapped at
+        # its own indentation, one the width cannot hold not being kept.
+        if self.agent_guidance:
+            text += "\n"
+            lines = tr(self.agent_guidance).split("\n")
+            for line in lines[:-1] if lines[-1] == "" else lines:
+                paragraph = line.lstrip(" ")
+                indent = len(line) - len(paragraph)
+                margin = indent if indent < width // 2 else 0
+                text += (" " * margin + _help_wrap(paragraph, margin, margin, width) if paragraph else "") + "\n"
         return text
 
     # ---- built-in handlers ----
@@ -4013,6 +4031,10 @@ class Program:
             # What a manual page needs and the contract does not carry (C: x-maelys-summary), an extension
             # member a generic agent ignores; the catalog form alone, which a manual reads.
             data["x-maelys-summary"] = self.guide_line
+            # The guidance, prose for humans and agents and never a source of command lines (C:
+            # x-maelys-guidance): the manual page writes it under NOTES.
+            if self.agent_guidance:
+                data["x-maelys-guidance"] = self.agent_guidance
             # The product's languages, for a manual page in each (C: describe_translations).
             if self.translations or self.canonical_language != CANONICAL_LANGUAGE:
                 data["x-maelys-translations"] = {"version": 1, "canonical": self.canonical_language,

@@ -179,6 +179,9 @@ static const maelys_cli_help_palette_t palette = {
 
 /* French for part of the catalog: the texts left out stay in English,
  * as a product's do while it is translated. */
+#define AGENT_GUIDANCE \
+    "FILES\n  default-surface reads no file of its own: what it shows is the file its line names, and nothing is kept between two runs.\n\nA label that starts with '!' is reserved."
+
 static const maelys_cli_translation_t french[] = {
     {"a program whose lines may name no command",
      "un programme dont les lignes peuvent ne nommer aucune commande"},
@@ -216,6 +219,8 @@ static const maelys_cli_translation_t french[] = {
      "Montrer un fichier sous une étiquette."},
     {"Plan the text: nothing is saved.",
      "Planifier le texte : rien n'est enregistré."},
+    {AGENT_GUIDANCE,
+     "FICHIERS\n  default-surface ne lit aucun fichier qui lui soit propre : il montre le fichier que sa ligne nomme, et rien n'est gardé d'une exécution à l'autre.\n\nUne étiquette qui commence par '!' est réservée."},
 };
 static const maelys_cli_language_t languages[] = {
     {"fr", french, MAELYS_CLI_COUNT(french)},
@@ -233,6 +238,9 @@ static const maelys_cli_app_t default_app = {
     .languages = languages,
     .language_count = MAELYS_CLI_COUNT(languages),
     .user_guide = &user_guide,
+    /* The text for agents, with a heading, an indented paragraph longer than
+     * a line and a blank line: the three runtimes fold it the same way. */
+    .agent_guidance = AGENT_GUIDANCE,
 };
 
 int main(int argc, char **argv) {

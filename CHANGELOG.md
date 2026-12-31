@@ -18,6 +18,16 @@
   member moves, and a program that declares no guide writes what it wrote.
   **The help, the manual page and the MDX page do not render the guide
   yet.**
+- Python and Node programs may declare the text that closes the general
+  help, as C programs do with `.agent_guidance`: `agent_guidance=` of
+  `Program` in Python, `agentGuidance` of the program options in Node. Each
+  of its lines is a paragraph wrapped at that line's own indentation, a
+  table translates it whole, and the catalog form of `describe` carries it
+  as `x-maelys-guidance`, which the manual page writes under NOTES.
+- The Node runtime writes `x-maelys-translations` in the catalog form of
+  `describe`, as C and Python do: the tables a product declares, and its
+  canonical language. Without it the manual page of a Node program could
+  only be written in its canonical language.
 
 - The Node help is the help C and Python write, section for section and
   line for line: the program, its version and its summary on the first

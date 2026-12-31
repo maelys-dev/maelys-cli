@@ -32,7 +32,14 @@ program is used, for the people who use it: the object the catalog form of
 members, marks and refusals `docs/user-guide.md` gives. A guide that breaks
 a rule makes `new Program(...)` throw `TypeError` with the message of the C
 catalog validation; the checked guide is `program.userGuide`. `guide` stays
-the line under the program's name. `main(argv)` returns a promise of the
+the line under the program's name. `agentGuidance` is the text that closes
+the general help, for agents and for what a product adds to that screen:
+each of its lines is a paragraph wrapped at that line's own indentation,
+and a table translates it whole. The catalog form of `describe` carries
+it as `x-maelys-guidance`, the line under the name as `x-maelys-summary`
+and the tables of `translations` as `x-maelys-translations`, the three
+members a manual page reads beside the contract, written as C and Python
+write them. `main(argv)` returns a promise of the
 exit code; use `process.exitCode` so buffered output drains.
 `parse(argv)` validates without running a handler. `commandById`,
 `resolve`, `family` and `complete` read that catalog.

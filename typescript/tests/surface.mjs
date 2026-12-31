@@ -30,6 +30,8 @@ for (const command of commands) command.handler = i => {
 };
 // The texts of the default fixture in French, the table python/tests/default_surface.py declares: the three
 // runtimes render the same help from the same declaration, which scripts/typescript-parity-check.py compares.
+// The text for agents, as c/tests/default_surface.c declares it.
+const AGENT_GUIDANCE = "FILES\n  default-surface reads no file of its own: what it shows is the file its line names, and nothing is kept between two runs.\n\nA label that starts with '!' is reserved.";
 const FRENCH = {
   "a program whose lines may name no command": "un programme dont les lignes peuvent ne nommer aucune commande",
   "Show a file, the default command.": "Montrer un fichier ; c'est la commande par défaut.",
@@ -48,7 +50,8 @@ const FRENCH = {
   "Nothing is saved: `--apply` does it.": "Rien n'est enregistré : `--apply` le fait.",
   "Labels": "Étiquettes",
   "Show a file under a label.": "Montrer un fichier sous une étiquette.",
-  "Plan the text: nothing is saved.": "Planifier le texte : rien n'est enregistré."
+  "Plan the text: nothing is saved.": "Planifier le texte : rien n'est enregistré.",
+  [AGENT_GUIDANCE]: "FICHIERS\n  default-surface ne lit aucun fichier qui lui soit propre : il montre le fichier que sa ligne nomme, et rien n'est gardé d'une exécution à l'autre.\n\nUne étiquette qui commence par '!' est réservée."
 };
 // A user guide with every kind of block (docs/user-guide.md), the one c/tests/default_surface.c declares. The
 // examples it names come with their keys from the generated catalog.
@@ -157,6 +160,6 @@ const USER_GUIDE = {
   ]
 };
 const PROGRAM = new cli.Program(isDefault ? 'default-surface' : 'catalog-surface', isDefault ? 'Default surface' : 'Catalog surface', '1.0.0', commands,
-  isDefault ? { guide: 'a program whose lines may name no command', translations: { fr: FRENCH }, userGuide: USER_GUIDE,
+  isDefault ? { guide: 'a program whose lines may name no command', translations: { fr: FRENCH }, userGuide: USER_GUIDE, agentGuidance: AGENT_GUIDANCE,
     defaultCommand: process.env.DEFAULT_SURFACE_DEFAULT === 'none' ? undefined : process.env.DEFAULT_SURFACE_DEFAULT || 'show' } : {});
 process.exitCode = await PROGRAM.main();

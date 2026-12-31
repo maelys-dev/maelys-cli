@@ -574,7 +574,7 @@ help is not records, even when the command asked about produces some;
 option `help` does not have is refused. A help never succeeds on an empty
 stdout.
 
-A product's `agent_guidance` is appended to the general help and follows
+A product's `agent_guidance` (Python: `agent_guidance=`, Node: `agentGuidance`) is appended to the general help and follows
 its width: each of its lines is a paragraph, wrapped at that line's own
 indentation, so a paragraph is written on one line, however long, and never
 broken by hand.
