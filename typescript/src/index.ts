@@ -4,4 +4,5 @@ export { Failure, failure, argument, parseValue, stringify, type Json, type Sche
 export { read, records, transaction, execute, stream, external, option, flag, operand, constraint, example,
   type Command, type CommandOptions, type Handler, type Result, type Option, type Operand } from './catalog.js';
 export { Regex, RegexError } from './pattern.js';
+export type { UserGuide, GuideStep, GuideSection, GuideBlock, GuideLiteral, GuideCommand, GuideGroup } from './guide.js';
 export { Fingerprint, readRegularFile, writeFileAtomic, fileFailure } from './files.js';
